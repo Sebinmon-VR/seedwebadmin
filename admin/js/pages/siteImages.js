@@ -7,7 +7,8 @@ import { pageHead } from '../resource.js';
  * Website images: every picture built into the website (read from the website's
  * site-images.json). Replace any of them here; Reset goes back to the original.
  */
-export function siteImages(root) {
+/** ctx.embedded: inside Website pages (no page header); ctx.onPage(item): only that page's pictures. */
+export function siteImages(root, ctx = {}) {
   const state = { q: '', show: 'all', data: null };
 
   const refreshBtn = h('button', { class: 'btn', onclick: () => load(true) }, icon('refresh'), 'Refresh list');
@@ -26,7 +27,7 @@ export function siteImages(root) {
   const host = h('div', spinner());
 
   root.append(
-    pageHead('Website images', 'Every picture on your website. Replace one and the website shows the new picture within a minute. Reset brings back the original.', refreshBtn),
+    ctx.embedded ? '' : pageHead('Website pictures', 'Every picture on your website. Replace one and the website shows the new picture within a minute. Reset brings back the original.', refreshBtn),
     h('div', { class: 'card' }, h('div', { class: 'toolbar' }, h('div', { class: 'search' }, icon('search'), search), showSel, h('span', { class: 'spacer' }), summary), notice, host),
   );
 
@@ -43,7 +44,7 @@ export function siteImages(root) {
 
   function render() {
     const { error, website_url: site } = state.data;
-    const items = state.data.items.filter((i) => i.kind !== 'document'); // documents have their own page
+    const items = state.data.items.filter((i) => i.kind !== 'document' && (!ctx.onPage || ctx.onPage(i))); // documents have their own page
     notice.replaceChildren();
     if (error === 'missing') {
       summary.textContent = '';

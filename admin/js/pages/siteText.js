@@ -178,6 +178,8 @@ const GONE = '__gone';
 const TYPE_ICON = { link: 'link', video: 'video', plain: 'type', title: 'type', text: 'type' };
 
 export function siteText(root, ctx) {
+  // ctx.lockPage: shown inside Website pages for one page (no page header or page switch; search stays on that page)
+  const locked = !!ctx.lockPage;
   const state = { data: null, page: ctx.query.page || '', q: '', show: 'all' };
   const edits = new Map(); // key -> typed value, not saved yet
   const errors = new Map(); // key -> message from the server
@@ -195,7 +197,7 @@ export function siteText(root, ctx) {
     render();
     window.scrollTo(0, 0);
   });
-  const search = h('input', { class: 'input', type: 'search', placeholder: 'Search all pages…', 'aria-label': 'Search texts' });
+  const search = h('input', { class: 'input', type: 'search', placeholder: locked ? 'Search this page…' : 'Search all pages…', 'aria-label': 'Search texts' });
   search.addEventListener('input', debounce(() => ((state.q = search.value.trim().toLowerCase()), render()), 200));
   const showSel = h(
     'select',
@@ -206,7 +208,7 @@ export function siteText(root, ctx) {
   );
   showSel.addEventListener('change', () => ((state.show = showSel.value), render()));
   const summary = h('span', { class: 'muted st-summary' });
-  const toolbar = h('div', { class: 'toolbar' }, pageSel, h('div', { class: 'search' }, icon('search'), search), showSel, h('span', { class: 'spacer' }), summary);
+  const toolbar = h('div', { class: 'toolbar' }, !locked && pageSel, h('div', { class: 'search' }, icon('search'), search), showSel, h('span', { class: 'spacer' }), locked && findBtn, summary);
   const notice = h('div');
   const host = h('div', spinner());
 
@@ -216,7 +218,7 @@ export function siteText(root, ctx) {
   const saveBar = h('div', { class: 'savebar', hidden: true, role: 'region', 'aria-label': 'Unsaved changes' }, icon('edit'), barText, h('span', { class: 'spacer' }), discardBtn, saveBtn);
 
   root.append(
-    pageHead(
+    locked ? '' : pageHead(
       'Website text',
       'Every heading, paragraph, button and link on your website. Change any of them here and the website shows the new words within a minute. Reset brings back the original.',
       findBtn,
@@ -288,7 +290,7 @@ export function siteText(root, ctx) {
   /* ---------------------------------------------------------- list */
   function renderControls() {
     const { pages } = state.data;
-    const onSite = items().filter((i) => i.on_website);
+    let onSite = items().filter((i) => i.on_website);
     const gone = items().filter((i) => !i.on_website);
     const changedOn = (id) => onSite.filter((i) => i.page === id && i.value !== null).length;
     pageSel.replaceChildren(
@@ -302,6 +304,8 @@ export function siteText(root, ctx) {
     if (!valid.includes(state.page)) state.page = state.data.error && gone.length ? GONE : valid.find((id) => id === 'index') || valid[0] || '';
     pageSel.value = state.page;
     pageSel.disabled = !!state.q;
+    // on one page (Website pages), count only that page's texts
+    if (locked) onSite = onSite.filter((i) => i.page === state.page);
     summary.textContent = `${onSite.length} text${onSite.length === 1 ? '' : 's'} · ${onSite.filter((i) => i.value !== null).length} changed`;
   }
 
@@ -334,7 +338,7 @@ export function siteText(root, ctx) {
     if (error) notice.append(h('div', { class: 'alert', style: 'margin:12px 14px 0' }, error, ' Texts you already changed are still listed.'));
     else if (site) notice.append(h('p', { class: 'muted si-source' }, 'Texts on ', h('a', { href: site, target: '_blank', rel: 'noopener' }, site.replace(/^https?:\/\//, '')), '. Click into any text to change it.'));
 
-    const scope = state.q ? items() : items().filter((i) => i.page === state.page);
+    const scope = state.q && !locked ? items() : items().filter((i) => i.page === state.page);
     const tops = scope.filter((i) => !isAttached(i) && (matches(i) || (kids.get(i.key) || []).some(matches)));
     if (!tops.length) {
       host.replaceChildren(
@@ -659,7 +663,7 @@ export function siteText(root, ctx) {
       for (const [k, m] of Object.entries(e.fields || {})) errors.set(k, m);
       // if every problem is on one other page, go there
       const pages = new Set([...errors.keys()].map((k) => byKey.get(k)?.page).filter(Boolean));
-      if (pages.size === 1 && !state.q && !pages.has(state.page)) {
+      if (pages.size === 1 && !state.q && !locked && !pages.has(state.page)) {
         state.page = [...pages][0];
         ctx.replaceQuery?.({ page: state.page });
       }
@@ -790,5 +794,6 @@ export function siteText(root, ctx) {
     setTimeout(() => find.focus(), 60);
   }
 
-  load();
+  // #/site-text?find=1 opens Find & replace (e.g. from Website pages)
+  load().then(() => ctx.query.find && state.data && openFindReplace());
 }

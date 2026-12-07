@@ -17,7 +17,8 @@ const fileName = (url) => {
 };
 const extOf = (name) => (String(name || '').match(/\.([a-z0-9]{1,5})$/i)?.[1] || '').toUpperCase();
 
-export function siteDocuments(root) {
+/** ctx.embedded: inside Website pages (no page header); ctx.onPage(item): only that page's documents. */
+export function siteDocuments(root, ctx = {}) {
   const state = { q: '', data: null };
 
   const refreshBtn = h('button', { class: 'btn', onclick: () => load(true) }, icon('refresh'), 'Refresh list');
@@ -28,7 +29,7 @@ export function siteDocuments(root) {
   const host = h('div', spinner());
 
   root.append(
-    pageHead(
+    ctx.embedded ? '' : pageHead(
       'Website documents',
       'PDFs and other files your website links to, such as the academic calendar or the fee structure. Replace one and the website links to the new file within a minute. Reset brings back the original.',
       refreshBtn,
@@ -67,7 +68,7 @@ export function siteDocuments(root) {
     if (error) notice.append(h('div', { class: 'alert', style: 'margin:12px 14px 0' }, error, ' Documents you already replaced are still listed.'));
     else if (site) notice.append(h('p', { class: 'muted si-source' }, 'Documents on ', h('a', { href: site, target: '_blank', rel: 'noopener' }, site.replace(/^https?:\/\//, '')), '.'));
 
-    const all = docs();
+    const all = docs().filter((i) => !ctx.onPage || ctx.onPage(i));
     summary.textContent = `${all.length} document${all.length === 1 ? '' : 's'} · ${all.filter((i) => i.url).length} replaced`;
     const shown = all.filter((i) => !state.q || [i.label, i.key, i.original_name || '', ...i.pages].some((s) => String(s).toLowerCase().includes(state.q)));
     if (!shown.length) {

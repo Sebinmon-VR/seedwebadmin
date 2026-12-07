@@ -231,7 +231,12 @@ const home = await fetch('${base}/home').then((r) => r.json());
 // Paginated lists
 const notices = await fetch('${base}/notices?page=1&limit=10').then((r) => r.json());
 const events  = await fetch('${base}/events?when=upcoming').then((r) => r.json());
-const photos  = await fetch('${base}/gallery?album=Sports%20Day').then((r) => r.json());`;
+const photos  = await fetch('${base}/gallery?album=Sports%20Day').then((r) => r.json());
+
+// Faculty page (every group) and PTA page (groups starting with "PTA", plus notices in the PTA category)
+const faculty    = await fetch('${base}/people').then((r) => r.json());
+const pta        = await fetch('${base}/people?prefix=PTA').then((r) => r.json());
+const ptaNotices = await fetch('${base}/notices?category=PTA').then((r) => r.json());`;
 
   const cvMb = ctx.meta.limits?.cvMb || 5;
   const careersSnippet = `<form id="job-form">
@@ -274,18 +279,20 @@ document.getElementById('job-form').addEventListener('submit', async (e) => {
       ),
       h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', 'Content endpoints (read-only)')),
         h('div', { class: 'card-body', style: 'padding-top:4px' },
-          ep('GET', '/home', 'Everything a homepage needs: settings, ticker, notices, live & upcoming events, latest posts, featured photos & videos, plus site_images, site_text, calendar and open_jobs (how many job openings are open).'),
+          ep('GET', '/home', 'Everything a homepage needs: settings, ticker, notices, live & upcoming events, latest posts, featured photos & videos, plus site_images, site_text, calendar, open_jobs (how many job openings are open) and strength (as in /strength).'),
           ep('GET', '/settings', 'Website name, logo, contact details, social links, admissions open/closed.'),
-          ep('GET', '/notices?category=&ticker=1', 'Currently visible notices (pinned & urgent first). ticker=1 for the scrolling ticker.'),
+          ep('GET', '/notices?category=&ticker=1', 'Currently visible notices (pinned & urgent first). ticker=1 for the scrolling ticker. category=PTA gives the notices for the PTA page.'),
           ep('GET', '/events?when=upcoming|live|past', 'Events with state (upcoming / live / past / cancelled), live stream embed links, and album + photo_count (published photos in the event’s Photo gallery album).'),
           ep('GET', '/posts?category=&q=', 'Published posts, newest first.'),
           ep('GET', '/posts/:slug', 'A single post with full HTML content.'),
           ep('GET', '/gallery?album=&featured=1', 'Published photos.'),
-          ep('GET', '/gallery/albums', 'Albums with photo counts and cover image, plus event_title / event_date when an event or calendar day uses the album.'),
+          ep('GET', '/gallery/albums', 'Albums with photo counts, cover image, first_at (when the first photo was added) and academic_year (the school year, June to May, e.g. "2025–26": set under Album details, or worked out from the event date, a linked event or calendar day, a year in the album’s name, or the first photo’s date). Plus event_title / event_date when an event or calendar day uses the album (event_date is the date set under Album details when there is one).'),
           ep('GET', '/videos?category=&featured=1', 'Videos with playable file URL or embed URL, and platform: youtube, instagram, facebook, vimeo, file (uploaded) or link.'),
           ep('GET', '/site-text', 'Words changed under Website text, as { items: { key: value } }. Also in /home as site_text. Keys come from the website’s site-content.json.'),
           ep('GET', '/calendar', 'The academic calendar saved under Academic calendar: { calendar: { year, events: [{ month, day, title, note, tag, album, photos }] } }, or null when the website keeps its own. Also in /home as calendar.'),
           ep('GET', '/site-images', 'Pictures and documents replaced under Website images and Website documents, as { key: url }. Also in /home as site_images.'),
+          ep('GET', '/people?group=&prefix=', 'Faculty & PTA: { items: [{ id, name, role, group, qualification, subject, photo_url, bio, sort_order }] }, published only, ordered by group (A to Z), then order and name. group= one group (capitals don’t matter); prefix= groups starting with it, e.g. prefix=PTA for the PTA page. bio is plain text. Not paginated (500 at most).'),
+          ep('GET', '/strength', 'Student strength: { strength: { year, updated_at, total, sections: [{ name, children, note, teachers }] } }, or null when none is saved. teachers = published Faculty & PTA people whose group has the section’s name; total = all the children. Also in /home as strength.'),
           ep('GET', '/jobs', 'Open job openings for the Careers page, newest first: { items: [{ id, slug, title, department, subject, employment_type, location, summary, description, requirements, salary, vacancies, closing_date, published_at }] }. description and requirements are HTML. An opening shows while it is open and until the end of its closing date (India time).'),
           ep('GET', '/jobs/:slug', 'One open job opening (404 once it is closed, a draft or past its closing date).'),
           ep('POST', '/enquiries', 'Submit an admission enquiry (student_name and phone are required). Limited to 5 per 10 minutes per visitor.'),

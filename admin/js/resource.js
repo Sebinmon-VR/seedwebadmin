@@ -89,6 +89,9 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
  * Generic list page with search, filters, pagination, bulk delete and a drawer editor.
  * cfg: { title, description, endpoint, singular, plural, emptyIcon, columns, filters, fields, defaults, wide,
  *        rowActions(row, reload), searchPlaceholder, titleOf(row), deleteMessage(row) }
+ * filters: [{ name, placeholder, options: [{ value, label }] }]; or load: () => Promise<options> for choices
+ *          from the server, refreshed whenever the list loads.
+ * defaults: values for a new record, or (filterState) => values (e.g. the group being viewed).
  */
 export function resourcePage(cfg) {
   return (root, ctx) => {
@@ -123,7 +126,8 @@ export function resourcePage(cfg) {
           return toast(e.message, 'error');
         }
       }
-      const res = await openEditor({ ...cfg, record, onDelete: remove });
+      const defaults = typeof cfg.defaults === 'function' ? cfg.defaults(state) : cfg.defaults;
+      const res = await openEditor({ ...cfg, defaults, record, onDelete: remove });
       if (res) load();
     };
 
@@ -131,12 +135,31 @@ export function resourcePage(cfg) {
     const search = h('input', { class: 'input', type: 'search', placeholder: cfg.searchPlaceholder || 'Search…', value: state.q });
     search.addEventListener('input', debounce(() => ((state.q = search.value.trim()), (state.page = 1), load()), 300));
 
+    /** A filter's choices. One loaded from the server keeps the chosen value even when it is no longer offered. */
+    const fillFilter = (s, f, options) => {
+      const cur = state[f.name];
+      const list = f.load && cur && !options.some((o) => o.value === cur) ? [...options, { value: cur, label: cur }] : options;
+      s.replaceChildren(h('option', { value: '' }, f.placeholder), ...list.map((o) => h('option', { value: o.value }, o.label)));
+      s.value = cur;
+    };
     const filterEls = (cfg.filters || []).map((f) => {
-      const s = h('select', { class: 'select', 'aria-label': f.placeholder }, h('option', { value: '' }, f.placeholder), f.options.map((o) => h('option', { value: o.value }, o.label)));
-      s.value = state[f.name];
+      const s = h('select', { class: 'select', 'aria-label': f.placeholder });
+      fillFilter(s, f, f.options || []);
       s.addEventListener('change', () => ((state[f.name] = s.value), (state.page = 1), load()));
       return s;
     });
+    // Filters with load() -> [{ value, label }] (e.g. the groups in use) are refreshed with the list.
+    const loadedOptions = new Map();
+    const refreshFilterOptions = () =>
+      (cfg.filters || []).forEach((f, i) => {
+        if (!f.load) return;
+        f.load().then((options) => {
+          const key = JSON.stringify(options);
+          if (loadedOptions.get(f.name) === key) return;
+          loadedOptions.set(f.name, key);
+          fillFilter(filterEls[i], f, options);
+        }, () => {});
+      });
 
     const bulk = h('div', { class: 'bulkbar', hidden: true });
     const tableHost = h('div');
@@ -228,6 +251,7 @@ export function resourcePage(cfg) {
     let seq = 0;
     async function load() {
       const my = ++seq;
+      refreshFilterOptions();
       if (!lastItems.length) tableHost.replaceChildren(spinner());
       try {
         const params = { page: state.page, limit: 20, q: state.q };

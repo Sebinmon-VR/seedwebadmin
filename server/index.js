@@ -13,6 +13,9 @@ import { publicRouter } from './routes/public.js';
 import { siteImagesRouter } from './routes/siteImages.js';
 import { siteTextRouter } from './routes/siteText.js';
 import { calendarRouter } from './routes/calendar.js';
+import { peopleRouter } from './routes/people.js';
+import { strengthRouter } from './routes/strength.js';
+import { albumsRouter } from './routes/albums.js';
 import { compressionStatus } from './compress.js';
 import { uploadSessionsRouter } from './upload.js';
 
@@ -71,6 +74,9 @@ app.use('/api/admin/settings', settingsRouter);
 app.use('/api/admin/site-images', siteImagesRouter);
 app.use('/api/admin/site-text', siteTextRouter);
 app.use('/api/admin/calendar', calendarRouter);
+app.use('/api/admin/people', peopleRouter);
+app.use('/api/admin/strength', strengthRouter);
+app.use('/api/admin/gallery/albums', albumsRouter); // before contentRouter's /gallery/:id
 app.use('/api/admin/upload-sessions', uploadSessionsRouter);
 app.use('/api/admin', contentRouter);
 

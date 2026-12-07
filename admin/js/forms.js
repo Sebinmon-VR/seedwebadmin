@@ -24,16 +24,18 @@ let uid = 0;
 /**
  * Build a form from field definitions.
  * field: { name, label, type, required, placeholder, help, span: 2, options, rows, datalist: 'table/field',
- *          showIf: (values) => bool, toggleLabel }
+ *          showIf: (values) => bool, toggleLabel, advanced: true (folded under "More options") }
  * types: text email url number textarea richtext select segmented toggle datetime date image video file section
  */
 export function buildForm(fields, initial = {}) {
   const controls = new Map();
   const grid = h('div', { class: 'form-grid' });
+  // fields most people never need (URL slug, schedule dates…) are folded away
+  const more = h('div', { class: 'form-grid' });
 
   for (const f of fields) {
     if (f.type === 'section') {
-      grid.append(h('div', { class: 'form-section' }, f.label));
+      (f.advanced ? more : grid).append(h('div', { class: 'form-section' }, f.label));
       continue;
     }
     const id = `f${++uid}`;
@@ -48,7 +50,10 @@ export function buildForm(fields, initial = {}) {
       errorEl,
     );
     controls.set(f.name, { ...ctl, f, wrap, errorEl });
-    grid.append(wrap);
+    (f.advanced ? more : grid).append(wrap);
+  }
+  if (more.childElementCount) {
+    grid.append(h('details', { class: 'more-options span-2' }, h('summary', icon('sliders'), 'More options'), more));
   }
 
   const values = () => Object.fromEntries([...controls].map(([k, c]) => [k, c.get()]));
@@ -79,6 +84,7 @@ export function buildForm(fields, initial = {}) {
         const c = controls.get(name);
         if (!c) continue;
         c.wrap.classList.add('has-error');
+        c.wrap.closest('details')?.setAttribute('open', '');
         c.errorEl.textContent = msg.length > 12 ? msg : message || 'Please check this field.';
         c.errorEl.hidden = false;
         first ||= c;

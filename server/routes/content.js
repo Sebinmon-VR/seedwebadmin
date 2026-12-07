@@ -1,9 +1,10 @@
 import express from 'express';
 import path from 'node:path';
-import { db, tx, plainAll } from '../db.js';
+import { db, tx } from '../db.js';
 import { crudRouter, parseBody, insertRow, getRow, uniqueValue } from '../crud.js';
 import { uploader, cleanupRequestFiles } from '../upload.js';
 import { HttpError, nowIso, slugify, embedUrl, linkThumbnail, videoPlatform, fileUrl } from '../util.js';
+import { PEOPLE_GROUPS } from './people.js';
 
 const STATUS = ['draft', 'published'];
 
@@ -98,19 +99,8 @@ const galleryCrud = crudRouter({
   },
 });
 
+// The list of albums (/gallery/albums) and their details (/gallery/albums/meta) are in albums.js.
 const gallery = express.Router();
-
-gallery.get('/albums', (_req, res) => {
-  const rows = plainAll(
-    db
-      .prepare(
-        `SELECT COALESCE(album, '') AS album, COUNT(*) AS count, MAX(created_at) AS updated_at
-         FROM gallery GROUP BY COALESCE(album, '') ORDER BY updated_at DESC`,
-      )
-      .all(),
-  );
-  res.json({ items: rows });
-});
 
 // Multi-image upload: one row per file, sharing album/caption/status.
 gallery.post('/', uploader({ files: { kind: 'image', max: 50 } }), (req, res) => {
@@ -264,17 +254,27 @@ const OPTION_FIELDS = {
   notices: ['category'],
   enquiries: ['class_applying'],
   jobs: ['department', 'subject'],
+  people: ['group_name', 'subject'],
 };
 // Suggested before anything has been typed in.
-const OPTION_DEFAULTS = { 'jobs/department': ['Pre-Primary', 'Primary', 'Administration'] };
+const OPTION_DEFAULTS = { 'jobs/department': ['Pre-Primary', 'Primary', 'Administration'], 'people/group_name': PEOPLE_GROUPS };
+// Lists whose suggestions keep their own order (then the other values in use, A to Z).
+const OPTION_ORDERED = new Set(['people/group_name']);
 contentRouter.get('/options/:table/:field', (req, res) => {
   const { table, field } = req.params;
   if (!OPTION_FIELDS[table]?.includes(field)) throw new HttpError(404, 'Unknown option list.');
   const rows = db
     .prepare(`SELECT DISTINCT ${field} AS v FROM ${table} WHERE ${field} IS NOT NULL AND ${field} <> '' ORDER BY ${field} LIMIT 200`)
     .all();
-  const defaults = OPTION_DEFAULTS[`${table}/${field}`] || [];
-  const items = [...new Set([...rows.map((r) => r.v), ...defaults])];
-  if (defaults.length) items.sort((a, b) => a.localeCompare(b));
+  const key = `${table}/${field}`;
+  const defaults = OPTION_DEFAULTS[key] || [];
+  let items;
+  if (OPTION_ORDERED.has(key)) {
+    const known = new Set(defaults.map((d) => d.toLowerCase()));
+    items = [...defaults, ...rows.map((r) => r.v).filter((v) => !known.has(v.toLowerCase()))];
+  } else {
+    items = [...new Set([...rows.map((r) => r.v), ...defaults])];
+    if (defaults.length) items.sort((a, b) => a.localeCompare(b));
+  }
   res.json({ items });
 });

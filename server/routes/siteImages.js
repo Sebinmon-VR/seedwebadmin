@@ -51,6 +51,8 @@ function parseManifest(json, base) {
         default_url: src,
         label: String(i.label || i.key).slice(0, 200),
         pages: (Array.isArray(i.pages) ? i.pages : []).map((p) => String(p).slice(0, 60)).slice(0, 20),
+        // the website's page ids ("about", "all" for header/menu/footer), for editing page by page
+        page_ids: (Array.isArray(i.page_ids) ? i.page_ids : []).map((p) => String(p).slice(0, 60)).filter((p) => /^[a-z0-9][a-z0-9_-]*$/i.test(p)).slice(0, 30),
         group: String(i.group || 'Other').slice(0, 60),
       };
     });
@@ -65,6 +67,7 @@ function itemFor(key, manifestItem, row) {
     kind: manifestItem?.kind || (isDocKey(key) ? 'document' : 'image'),
     label: manifestItem?.label || key,
     pages: manifestItem?.pages || [],
+    page_ids: manifestItem?.page_ids || [],
     group: manifestItem ? manifestItem.group : 'No longer on the website',
     default_url: manifestItem?.default_url || null,
     url: row ? fileUrl(row.file) : null,

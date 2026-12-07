@@ -147,7 +147,8 @@ db.exec(`
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
   );
 
-  -- Structured website data managed here, stored as JSON (key 'calendar' = the academic calendar).
+  -- Structured website data managed here, stored as JSON (key 'calendar' = the academic calendar,
+  -- 'strength' = the number of children in each section).
   CREATE TABLE IF NOT EXISTS site_data (
     key        TEXT PRIMARY KEY,
     value      TEXT NOT NULL,
@@ -201,7 +202,34 @@ db.exec(`
     updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
   );
 
+  -- Teachers, staff and PTA members ("Faculty & PTA"). group_name is the section of the website's
+  -- Faculty page (Leadership, Primary…) or the committee (PTA Executive Committee).
+  CREATE TABLE IF NOT EXISTS people (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    name          TEXT NOT NULL,
+    role          TEXT,
+    group_name    TEXT NOT NULL,
+    qualification TEXT,
+    subject       TEXT,
+    photo         TEXT,
+    bio           TEXT,
+    sort_order    INTEGER NOT NULL DEFAULT 100,
+    status        TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('published','draft')),
+    created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+
+  -- Details set by hand for a Photo gallery album, keyed by its name: the school year
+  -- ("2025–26") and the day of the event (YYYY-MM-DD). Both optional.
+  CREATE TABLE IF NOT EXISTS album_meta (
+    album         TEXT PRIMARY KEY,
+    academic_year TEXT,
+    event_date    TEXT,
+    updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+
   CREATE INDEX IF NOT EXISTS idx_posts_status    ON posts(status, published_at);
+  CREATE INDEX IF NOT EXISTS idx_people_group    ON people(status, group_name, sort_order);
   CREATE INDEX IF NOT EXISTS idx_gallery_album   ON gallery(album);
   CREATE INDEX IF NOT EXISTS idx_events_start    ON events(start_at);
   CREATE INDEX IF NOT EXISTS idx_notices_publish ON notices(status, publish_at);
