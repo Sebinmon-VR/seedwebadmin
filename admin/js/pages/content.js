@@ -2,17 +2,17 @@ import { h, icon, badge, fmt, toast, lightbox } from '../ui.js';
 import { api } from '../api.js';
 import { resourcePage, mainCell } from '../resource.js';
 
-const statusBadge = (s) => (s === 'published' ? badge('Published', 'green') : s === 'cancelled' ? badge('Cancelled', 'red') : badge('Draft'));
+const statusBadge = (s) => (s === 'published' ? badge('On website', 'green') : s === 'cancelled' ? badge('Cancelled', 'red') : badge('Hidden'));
 const STATUS_OPTIONS = [
-  { value: 'published', label: 'Published' },
-  { value: 'draft', label: 'Draft' },
+  { value: 'published', label: 'Show on the website' },
+  { value: 'draft', label: 'Hidden (draft)' },
 ];
 
 /* ------------------------------------------------------------------ posts */
 
 export const posts = resourcePage({
-  title: 'Posts',
-  description: 'News, articles and announcements shown on the website.',
+  title: 'News',
+  description: 'Stories, achievements and announcements for the News page of your website.',
   endpoint: '/api/admin/posts',
   singular: 'post',
   plural: 'posts',
@@ -34,9 +34,9 @@ export const posts = resourcePage({
   fields: [
     { name: 'title', label: 'Title', required: true, span: 2, placeholder: 'e.g. Annual Sports Day 2026 highlights' },
     { name: 'category', label: 'Category', datalist: 'posts/category', placeholder: 'e.g. News, Achievements' },
-    { name: 'status', label: 'Status', type: 'select', options: STATUS_OPTIONS },
-    { name: 'published_at', label: 'Publish date', type: 'datetime', help: 'Leave empty to use the time you publish. A future date schedules the post.' },
-    { name: 'slug', label: 'URL slug', placeholder: 'auto-generated from title', help: 'Used in the post link on the website.' },
+    { name: 'status', label: 'On the website?', type: 'select', options: STATUS_OPTIONS },
+    { name: 'published_at', label: 'Publish date', type: 'datetime', advanced: true, help: 'Leave empty to use the time you publish. A future date schedules the post.' },
+    { name: 'slug', label: 'Web address of the post', advanced: true, placeholder: 'made from the title', help: 'The end of the post’s link on the website. Leave it empty.' },
     { name: 'cover_image', label: 'Cover image', type: 'image' },
     { name: 'excerpt', label: 'Short summary', type: 'textarea', rows: 2, span: 2, placeholder: 'One or two lines shown in post listings' },
     { name: 'content', label: 'Content', type: 'richtext', placeholder: 'Write your post…' },
@@ -108,7 +108,7 @@ export const videos = resourcePage({
     { name: 'thumbnail', label: 'Thumbnail (optional)', type: 'image', help: 'YouTube links get a thumbnail automatically. For Instagram and Facebook, upload one.' },
     { name: 'description', label: 'Description', type: 'textarea', rows: 3, span: 2 },
     { name: 'category', label: 'Category', datalist: 'videos/category' },
-    { name: 'status', label: 'Status', type: 'select', options: STATUS_OPTIONS },
+    { name: 'status', label: 'On the website?', type: 'select', options: STATUS_OPTIONS },
     { name: 'is_featured', type: 'toggle', toggleLabel: 'Feature on the homepage' },
   ],
 });
@@ -237,7 +237,7 @@ export const events = resourcePage({
     { type: 'section', label: 'Live streaming' },
     { name: 'live_url', label: 'Live stream link', type: 'url', span: 2, placeholder: 'https://www.youtube.com/live/…', help: 'YouTube Live, Facebook Live, Zoom or any stream link.' },
     { name: 'is_live', type: 'toggle', toggleLabel: 'Show as LIVE NOW', help: 'Events are also shown as live automatically between their start and end time.' },
-    { name: 'status', label: 'Status', type: 'select', options: [...STATUS_OPTIONS, { value: 'cancelled', label: 'Cancelled' }] },
+    { name: 'status', label: 'On the website?', type: 'select', options: [...STATUS_OPTIONS, { value: 'cancelled', label: 'Cancelled (show as cancelled)' }] },
   ],
 });
 
@@ -291,11 +291,11 @@ export const notices = resourcePage({
     { name: 'body', label: 'Details', type: 'textarea', rows: 5, span: 2 },
     { name: 'category', label: 'Category', datalist: 'notices/category', placeholder: 'e.g. Holiday, Exam, Circular' },
     { name: 'priority', label: 'Priority', type: 'select', options: PRIORITY },
-    { name: 'publish_at', label: 'Show from', type: 'datetime', help: 'Leave empty to show immediately.' },
-    { name: 'expires_at', label: 'Hide after', type: 'datetime', help: 'Leave empty to keep it showing.' },
+    { name: 'publish_at', label: 'Show from', type: 'datetime', advanced: true, help: 'Leave empty to show immediately.' },
+    { name: 'expires_at', label: 'Hide after', type: 'datetime', advanced: true, help: 'Leave empty to keep it showing.' },
     { name: 'attachment', label: 'Attachment (PDF, Word, Excel or image)', type: 'file' },
     { name: 'is_pinned', type: 'toggle', toggleLabel: 'Pin to top' },
     { name: 'show_in_ticker', type: 'toggle', toggleLabel: 'Show in scrolling ticker' },
-    { name: 'status', label: 'Status', type: 'select', options: STATUS_OPTIONS },
+    { name: 'status', label: 'On the website?', type: 'select', options: STATUS_OPTIONS },
   ],
 });

@@ -14,7 +14,9 @@ import { cleanupRequestFiles } from '../upload.js';
 import { readSettings } from './account.js';
 import { siteImageMap } from './siteImages.js';
 import { siteTextMap } from './siteText.js';
-import { publicCalendar, readCalendar, calendarDate } from './calendar.js';
+import { publicCalendar } from './calendar.js';
+import { albumContext, albumYear } from './albums.js';
+import { publicStrength } from './strength.js';
 
 export const publicRouter = express.Router();
 
@@ -132,6 +134,19 @@ const pubJob = (j) => ({
   published_at: j.published_at,
 });
 
+/** A teacher, staff member or PTA member (Faculty & PTA). bio is plain text. */
+const pubPerson = (p) => ({
+  id: p.id,
+  name: p.name,
+  role: p.role,
+  group: p.group_name,
+  qualification: p.qualification,
+  subject: p.subject,
+  photo_url: abs(p.photo),
+  bio: p.bio,
+  sort_order: p.sort_order,
+});
+
 /* ---------------------------------------------------------------- query helpers */
 
 function paged(res, table, where, params, order, map, query, maxLimit = 50) {
@@ -190,6 +205,7 @@ publicRouter.get('/home', (_req, res) => {
     site_text: siteTextMap(),
     calendar: publicCalendar(counts),
     open_jobs: db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE ${jobs.where.join(' AND ')}`).get(...jobs.params).n,
+    strength: publicStrength(),
   });
 });
 
@@ -206,6 +222,37 @@ publicRouter.get('/site-text', (_req, res) => {
 /** The academic calendar saved under Academic calendar, or null (the website keeps its own). */
 publicRouter.get('/calendar', (_req, res) => {
   res.json({ calendar: publicCalendar() });
+});
+
+/** Children per section saved under Student strength (with each section's teachers), or null. */
+publicRouter.get('/strength', (_req, res) => {
+  res.json({ strength: publicStrength() });
+});
+
+/**
+ * Faculty & PTA, A to Z by group, then by order and name (not paginated; at most 500).
+ * ?group=<name> one group (capitals don't matter); ?prefix=<text> groups starting with it (e.g. PTA).
+ */
+publicRouter.get('/people', (req, res) => {
+  const one = (v) => String((Array.isArray(v) ? v[v.length - 1] : v) ?? '').trim();
+  const where = [`status = 'published'`];
+  const params = [];
+  const group = one(req.query.group);
+  if (group) {
+    where.push('group_name = ? COLLATE NOCASE');
+    params.push(group);
+  }
+  const prefix = one(req.query.prefix);
+  if (prefix) {
+    where.push(`group_name LIKE ? ESCAPE '\\'`);
+    params.push(`${prefix.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+  }
+  const rows = plainAll(
+    db
+      .prepare(`SELECT * FROM people WHERE ${where.join(' AND ')} ORDER BY group_name COLLATE NOCASE, sort_order, name COLLATE NOCASE, id LIMIT 500`)
+      .all(...params),
+  );
+  res.json({ items: rows.map(pubPerson) });
 });
 
 publicRouter.get('/posts', (req, res) => {
@@ -228,11 +275,16 @@ publicRouter.get('/posts/:slug', (req, res) => {
   res.json(pubPost(row, true));
 });
 
+/**
+ * Albums with their cover, the school year they belong to (academic_year, see albums.js) and,
+ * when an event or a day on the academic calendar uses the album, event_title / event_date.
+ * event_date is the date set under Album details when there is one.
+ */
 publicRouter.get('/gallery/albums', (_req, res) => {
   const rows = plainAll(
     db
       .prepare(
-        `SELECT album, COUNT(*) AS count, MAX(created_at) AS updated_at,
+        `SELECT album, COUNT(*) AS count, MAX(created_at) AS updated_at, MIN(created_at) AS first_at,
            (SELECT file FROM gallery g2 WHERE g2.album = g.album AND g2.status = 'published'
             ORDER BY g2.is_featured DESC, g2.created_at DESC LIMIT 1) AS cover
          FROM gallery g WHERE status = 'published' AND album IS NOT NULL AND album <> ''
@@ -240,16 +292,14 @@ publicRouter.get('/gallery/albums', (_req, res) => {
       )
       .all(),
   );
-  // the event each album belongs to, when an event (or a day on the academic calendar) names it
-  const events = new Map();
-  for (const e of db.prepare(`SELECT album, title, start_at FROM events WHERE status = 'published' AND album IS NOT NULL AND album <> '' ORDER BY start_at DESC`).all()) {
-    if (!events.has(e.album)) events.set(e.album, { event_title: e.title, event_date: e.start_at });
-  }
-  const cal = readCalendar()?.calendar;
-  for (const e of cal?.events || []) {
-    if (e.album && !events.has(e.album)) events.set(e.album, { event_title: e.title, event_date: calendarDate(cal.year, e.month, e.day) });
-  }
-  res.json({ items: rows.map(({ cover, ...r }) => ({ ...r, cover_url: abs(cover), ...events.get(r.album) })) });
+  const ctx = albumContext();
+  res.json({
+    items: rows.map(({ cover, ...r }) => {
+      const y = albumYear(r.album, r.first_at, ctx);
+      const event = y.linked ? { event_title: y.event_title, event_date: y.event_date } : y.event_date ? { event_date: y.event_date } : {};
+      return { ...r, cover_url: abs(cover), ...event, academic_year: y.year };
+    }),
+  });
 });
 
 publicRouter.get('/gallery', (req, res) => {

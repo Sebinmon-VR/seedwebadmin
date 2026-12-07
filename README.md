@@ -10,15 +10,17 @@ applications. The website itself lives elsewhere. It reads content from this pan
 |---|---|
 | **Dashboard** | New enquiries, live and upcoming events, content counts, a 14-day enquiry chart, the latest job applications and quick actions |
 | **Posts** | News and articles with a rich-text editor (headings, lists, links, inline images), cover image, category, draft/published status and scheduled publishing |
-| **Photo gallery** | Drag and drop up to 50 photos at a time, sort them into albums, feature or hide photos, bulk delete or move to another album |
+| **Photo gallery** | Drag and drop up to 50 photos at a time, sort them into albums, feature or hide photos, bulk delete or move to another album. Each album belongs to a **school year** (worked out automatically, or set under **Album details** with an event date) so the website can show albums by year. See [Photo albums by school year](#photo-albums-by-school-year) |
 | **Image compression** | Every uploaded picture is made smaller automatically, with the same format, dimensions and visible quality (see [Image compression](#image-compression)) |
 | **Videos** | Upload video files (MP4/WEBM/MOV) up to 2 GB with a progress bar, or paste YouTube, Instagram (reels and posts), Facebook or Vimeo links. The embed URL, the platform and (for YouTube) the thumbnail are worked out automatically |
 | **Events & live** | Events with start and end times, venue, cover image, live-stream link and a **photo album**. A **Go live / End live** button, and a **Photos** button that opens the photo uploader for the event's album. An event also counts as live automatically between its start and end times. See [Event and calendar photos](#event-and-calendar-photos) |
-| **Notices** | Circulars and announcements with a priority (normal, important, urgent), pin to top, scrolling-ticker flag, "show from" and "hide after" dates, and a PDF/Word/Excel attachment |
+| **Notices** | Circulars and announcements with a priority (normal, important, urgent), pin to top, scrolling-ticker flag, "show from" and "hide after" dates, and a PDF/Word/Excel attachment. Notices with the category **PTA** appear on the website's PTA page |
 | **Academic calendar** | The school year at a glance: days grouped by month (June to May) with a title, note, type and photo album. Starts from the calendar built into the website; once saved here, the website shows this one. See [Academic calendar](#academic-calendar) |
 | **Website text** | Every heading, paragraph, button and link on the website, page by page. Change words (with italic accent, bold and links), link addresses and YouTube videos; **Find & replace** across the whole site (e.g. a phone number, including its `tel:` and WhatsApp links); **Reset** brings back the original. See [Website text](#website-text) |
 | **Website images** | Every picture built into the website, grouped by page, showing where each is used and its original size. Replace any picture (button or drag and drop) and the website shows the new one; **Reset** brings back the original. See [Website images](#website-images) |
 | **Website documents** | PDFs and other files the website links to (academic calendar, fee structure…). Replace one and the website links to the new file; **Reset** brings back the original |
+| **Faculty & PTA** | Teachers, staff and PTA members for the website's Faculty and PTA pages: name, role, group (Leadership, Primary… or PTA Executive Committee), qualification, subject, photo, a short "about" and an order within the group. Hide anyone without deleting them. See [Faculty & PTA](#faculty--pta) |
+| **Student strength** | The number of children in each section (Montessori, Pre-Primary, Primary…) for the school year, with a running total. The website shows each section with its number of teachers from Faculty & PTA. See [Student strength](#student-strength) |
 | **Admission enquiries** | An inbox filled by the website form. Status tabs (New, Contacted, Visited, Enrolled, Closed), search, date filters, internal notes, Call/WhatsApp/Email buttons, CSV export (opens in Excel), and manual entry for walk-ins and phone calls |
 | **Job openings** | Vacancies for the website's Careers page: title, department, subject, employment type, location, a short summary, description and requirements (rich text), salary, number of posts and a closing date. Open, Draft, Closed, or Expired once the closing date has passed. See [Careers](#careers) |
 | **Job applications** | An inbox filled by the Careers form, each with the candidate's CV (kept private). Status tabs (New, Shortlisted, Interview, Hired, Rejected), filter by opening, search, **Download CV**, internal notes, Call/WhatsApp/Email buttons and CSV export |
@@ -120,20 +122,22 @@ copy buttons and a ready-made form snippet.
 
 | Method | Endpoint | Returns |
 |---|---|---|
-| GET | `/home` | Everything a homepage needs: settings, ticker, notices, live & upcoming events, latest posts, featured photos & videos, replaced pictures and documents (`site_images`), changed words (`site_text`), the academic calendar (`calendar`, `null` until one is saved) and `open_jobs` (the number of open job openings) |
+| GET | `/home` | Everything a homepage needs: settings, ticker, notices, live & upcoming events, latest posts, featured photos & videos, replaced pictures and documents (`site_images`), changed words (`site_text`), the academic calendar (`calendar`, `null` until one is saved), `open_jobs` (the number of open job openings) and `strength` (as in `/strength`, `null` until saved) |
 | GET | `/settings` | Name, logo, contacts, social links, `admissions_open`, `admission_message` |
-| GET | `/notices?category=&ticker=1&page=&limit=` | Visible notices, with pinned and urgent ones first |
+| GET | `/notices?category=&ticker=1&page=&limit=` | Visible notices, with pinned and urgent ones first. `category=PTA` gives the PTA page's notices |
 | GET | `/notices/:id` | One notice |
 | GET | `/events?when=upcoming\|live\|past` | Events with `state` (`upcoming`, `live`, `past`, `cancelled`), `live_embed_url`, `album` and `photo_count` (published photos in that album) |
 | GET | `/events/:id` | One event |
 | GET | `/posts?category=&q=&page=&limit=` | Published posts (summary fields) |
 | GET | `/posts/:slug` | One post including `content` (sanitised HTML) |
 | GET | `/gallery?album=&featured=1` | Photos |
-| GET | `/gallery/albums` | Albums with `count`, `updated_at` and `cover_url`, plus `event_title` / `event_date` when an event (or a day on the academic calendar) uses the album |
+| GET | `/gallery/albums` | Albums with `count`, `updated_at`, `first_at`, `cover_url` and `academic_year` (e.g. `"2025–26"`), plus `event_title` / `event_date` when an event (or a day on the academic calendar) uses the album. See [Photo albums by school year](#photo-albums-by-school-year) |
 | GET | `/videos?category=&featured=1` | Videos with `video_url`, `embed_url`, `thumbnail_url` and `platform` (`youtube`, `instagram`, `facebook`, `vimeo`, `file` for uploads, or `link`) |
 | GET | `/site-text` | Words changed under Website text, as `{ items: { key: value } }` |
 | GET | `/calendar` | `{ calendar }`: the academic calendar saved under Academic calendar, or `null` |
 | GET | `/site-images` | Pictures and documents replaced under Website images / Website documents, as `{ items: { key: url } }` |
+| GET | `/people?group=&prefix=` | Faculty & PTA, as `{ items }` (not paginated). See [Faculty & PTA](#faculty--pta) |
+| GET | `/strength` | `{ strength }`: children per section with their teachers, or `null`. See [Student strength](#student-strength) |
 | GET | `/jobs` | Open job openings, newest first, as `{ items }` (not paginated). See [Careers](#careers) |
 | GET | `/jobs/:slug` | One open job opening, or 404 |
 | POST | `/enquiries` | Submits an admission enquiry |
@@ -246,6 +250,43 @@ open the photo uploader with that album filled in, so staff can upload many phot
 The website reads `album` and `photo_count` (events) or `album` and `photos` (calendar days)
 and fetches the photos with `/gallery?album=<album>`.
 
+#### Photo albums by school year
+
+The website can show Photos albums under year tabs. The school year runs from June to May and
+is written like `2025–26` (with an en dash). Every album in `/gallery/albums` has an
+`academic_year` (never `null`) and `first_at` (when its first published photo was added):
+
+```json
+{ "items": [
+  { "album": "Sports Day 2026", "count": 48, "updated_at": "2026-02-14T11:02:31.120Z",
+    "first_at": "2026-02-14T10:40:05.002Z", "cover_url": "https://…/uploads/images/2026-02/….jpg",
+    "event_title": "Sports Day", "event_date": "2026-02-14T03:30:00.000Z", "academic_year": "2025–26" }
+] }
+```
+
+The year is the first of these that applies:
+
+1. the **School year** set under **Album details** (select an album in Photo gallery, then **Album details**)
+2. the **Event date** set there
+3. the date of a published event whose **Photo album** is this album
+4. the date of the academic-calendar day that uses the album
+5. a school year written in the album's name: `Annual Day 2025-26`, `2025–26`, `2025/26` or `2025-2026`
+6. a single year in the name (`Sports Day 2026`): `2025–26` if the album's first photo was added before June 2026, otherwise `2026–27`
+7. the date the album's first photo was added
+
+Dates are read in India time, so 31 May belongs to the year that is ending and 1 June starts the
+next one. When an Event date is set, `event_date` is that day (`YYYY-MM-DD`) even if no event
+uses the album. Album details are kept by album name: moving every photo to a new album name
+starts it on the automatic year again.
+
+Admin API: `GET /api/admin/gallery/albums` lists every album with `count` and, for named
+albums, `year` (what the website shows), `academic_year` and `event_date` (set by hand, or
+`null`), `auto_year` / `auto_source` (what **Automatic** gives and why: `event_date`, `event`,
+`calendar`, `name` or `photos`) and `event_title`. `PUT /api/admin/gallery/albums/meta` with
+`{ album, academic_year, event_date }` sets them (`"2025-26"` is stored as `"2025–26"`;
+`null` or `""` clears one, a field left out is kept; 422 with `fields` for a year whose second
+part doesn't follow the first, or an invalid date).
+
 ### Admission form
 
 `POST /api/public/enquiries` accepts JSON or a normal form post.
@@ -269,6 +310,70 @@ const res = await fetch('https://admin.example.com/api/public/enquiries', {
 });
 const data = await res.json(); // { ok: true, message } or { error, fields }
 ```
+
+## Faculty, PTA and student strength
+
+### Faculty & PTA
+
+One list of people feeds the website's **Faculty** page (teachers and staff, grouped by
+section) and its **PTA** page (the PTA Executive Committee). Each person has a name, a role
+(their designation, e.g. "Class teacher, Grade 2" or "President"), a **group**, and optionally
+a qualification, subject, photo, a short "about" (plain text, up to 600 characters) and an
+order (lower numbers show first within the group; 100 by default). **Hidden** people stay in
+the panel but not on the website.
+
+The group is free text with suggestions: Leadership, Montessori, Pre-Primary, Primary, Upper
+Primary, Middle School, Subject teachers, Administration & support and PTA Executive
+Committee. A group typed in different capitals joins the existing one ("primary" is saved as
+"Primary").
+
+`GET /api/public/people` returns the published people, ordered by group (A to Z), then order,
+then name (500 at most):
+
+```json
+{ "items": [
+  { "id": 7, "name": "Anitha K", "role": "Class teacher, Grade 2", "group": "Primary",
+    "qualification": "M.A., B.Ed.", "subject": "English", "photo_url": "https://…/uploads/images/…",
+    "bio": "…", "sort_order": 20 }
+] }
+```
+
+- `?group=Primary`: one group (capitals don't matter).
+- `?prefix=PTA`: every group whose name starts with "PTA" (capitals don't matter), for the PTA page.
+
+The website puts the groups in its own order. `role`, `qualification`, `subject`, `photo_url`
+and `bio` may be `null`; show `bio` as text, not HTML.
+
+**PTA notices** are ordinary **Notices** with the category **PTA**: the PTA page lists them with
+`/notices?category=PTA`.
+
+Admin API: `/api/admin/people` (list with `?q`, `?group_name`, `?status`; create, update,
+delete, bulk delete, like the other lists; the photo is the `photo` image field) and
+`GET /api/admin/people/groups` (`{ items: [{ name, count, published }] }`).
+
+### Student strength
+
+How many children study in each section, for one school year. Saved under **Student strength**
+and returned by `/strength` and as `strength` in `/home`:
+
+```json
+{ "strength": { "year": "2026–27", "updated_at": "2026-12-07T10:00:00.000Z", "total": 300,
+  "sections": [
+    { "name": "Montessori", "children": 45, "note": "Age 3–6", "teachers": 4 },
+    { "name": "Primary", "children": 120, "note": null, "teachers": 9 }
+  ] } }
+```
+
+`teachers` is the number of published people under Faculty & PTA whose group has the same name
+as the section (capitals don't matter), so name the sections like the Faculty groups.
+`total` adds up the children. Sections keep the order set in the panel. `year` and `note` may
+be `null`; `strength` is `null` until something is saved, and again after **Clear**.
+
+Admin API: `GET /api/admin/strength` (`{ strength, updated_at, groups }`), `PUT` with
+`{ year, sections: [{ name, children, note }] }` (1 to 20 sections; a name up to 60 characters,
+used once; children a whole number from 0 to 100000; a note up to 80 characters; the year up to
+20 characters, `2026-27` saved as `2026–27`), answered with 422 and `fields` such as
+`{ "sections.2.children": "…" }` when something needs fixing; `DELETE` clears it.
 
 ## Careers
 
@@ -417,7 +522,8 @@ server/
   crud.js           shared list/create/update/delete logic
   website.js        reads the lists the website publishes (site-images.json, site-content.json)
   routes/           content, enquiries, careers (job openings, applications, CV downloads),
-                    account/settings/dashboard, website text/images/calendar, public API
+                    account/settings/dashboard, website text/images/calendar, people (Faculty & PTA),
+                    strength, albums (school years), public API
 admin/              the control panel UI (static files)
 scripts/            command-line helpers
 ```

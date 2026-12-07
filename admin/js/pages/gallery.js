@@ -3,6 +3,21 @@ import { api, upload, qs } from '../api.js';
 import { buildForm, ACCEPT, limits, invalidateOptions } from '../forms.js';
 import { pageHead, openEditor } from '../resource.js';
 
+/* School years run June to May and are written "2025–26" (as the server does, in India time). */
+const yearLabel = (start) => `${start}–${String((start + 1) % 100).padStart(2, '0')}`;
+/** "2026-03-10" -> "2025–26" */
+const schoolYearOf = (day) => {
+  const [y, m] = day.split('-').map(Number);
+  return yearLabel(m >= 6 ? y : y - 1);
+};
+/** First calendar year of the current school year, by today's date in India. */
+const schoolYearStart = () => {
+  const d = new Date(Date.now() + 330 * 60000);
+  return d.getUTCMonth() >= 5 ? d.getUTCFullYear() : d.getUTCFullYear() - 1;
+};
+/** A YYYY-MM-DD day (read as a local day, not UTC midnight) or an ISO date-time, for display. */
+const showDay = (v) => fmt.date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00` : v);
+
 const EDIT_FIELDS = [
   { name: 'file', label: 'Image', type: 'image', required: true },
   { name: 'title', label: 'Title', span: 2 },
@@ -24,32 +39,141 @@ export function gallery(root, ctx) {
   statusSel.addEventListener('change', () => ((state.page = 1), load()));
 
   const chips = h('div', { class: 'album-chips' });
+  const albumBar = h('div', { class: 'album-bar', hidden: true });
   const bulk = h('div', { class: 'bulkbar', hidden: true });
   const gridHost = h('div');
   const pagerHost = h('div');
 
   root.append(
     pageHead('Photo gallery', 'Upload photos and organise them into albums.', uploadBtn),
-    h('div', { class: 'card' }, h('div', { class: 'toolbar' }, h('div', { class: 'search' }, icon('search'), search), statusSel), chips, bulk, gridHost, pagerHost),
+    h('div', { class: 'card' }, h('div', { class: 'toolbar' }, h('div', { class: 'search' }, icon('search'), search), statusSel), chips, albumBar, bulk, gridHost, pagerHost),
   );
 
   async function loadAlbums() {
     try {
       const { items: albums } = await api('/api/admin/gallery/albums');
       const total = albums.reduce((a, b) => a + b.count, 0);
-      const chip = (value, label, count) =>
-        h('button', { class: `chip ${state.album === value ? 'active' : ''}`, onclick: () => ((state.album = value), (state.page = 1), loadAlbums(), load()) }, `${label} · ${count}`);
+      const chip = (value, label, count, title) =>
+        h('button', { class: `chip ${state.album === value ? 'active' : ''}`, title, onclick: () => ((state.album = value), (state.page = 1), loadAlbums(), load()) }, `${label} · ${count}`);
       chips.replaceChildren(
         ...[
           chip('', 'All', total),
-          ...albums.filter((a) => a.album).map((a) => chip(a.album, a.album, a.count)),
+          ...albums.filter((a) => a.album).map((a) => chip(a.album, a.album, a.count, a.year ? `School year ${a.year}` : null)),
           albums.some((a) => !a.album) && albums.some((a) => a.album) ? chip('__none', 'No album', albums.find((a) => !a.album).count) : null,
         ].filter(Boolean),
       );
       chips.hidden = albums.length < 2 && !albums.some((a) => a.album);
+      renderAlbumBar(albums.find((a) => a.album && a.album === state.album));
     } catch {
       chips.replaceChildren();
+      albumBar.hidden = true;
     }
+  }
+
+  /* ---------------------------------------------------------- album details (school year, event date) */
+  function renderAlbumBar(a) {
+    albumBar.hidden = !a;
+    if (!a) return albumBar.replaceChildren();
+    albumBar.replaceChildren(
+      icon('calendarDays'),
+      h(
+        'span',
+        { class: 'album-bar-text' },
+        h('strong', `School year ${a.year}`),
+        h('span', { class: 'muted' }, a.academic_year ? ' · set by hand' : ' · automatic'),
+        a.event_date && h('span', { class: 'muted' }, ` · event date ${showDay(a.event_date)}`),
+      ),
+      h('button', { class: 'btn btn-sm', onclick: () => openAlbumDetails(a) }, icon('edit'), 'Album details'),
+    );
+  }
+
+  function openAlbumDetails(a) {
+    let busy = false;
+    const d = drawer({ title: 'Album details' });
+    d.layer.canClose = () => !busy;
+
+    // the next school year, this one and the 11 before it (plus the saved one if it is older)
+    const current = schoolYearStart();
+    const years = [];
+    for (let y = current + 1; y >= current - 11; y--) years.push(yearLabel(y));
+    if (a.academic_year && !years.includes(a.academic_year)) years.push(a.academic_year);
+
+    const form = buildForm(
+      [
+        {
+          name: 'academic_year',
+          label: 'School year',
+          type: 'select',
+          options: [{ value: '', label: 'Automatic' }, ...years.map((y) => ({ value: y, label: y }))],
+          help: ' ',
+        },
+        {
+          name: 'event_date',
+          label: 'Event date',
+          type: 'date',
+          help: 'Optional. The day of the event the photos are from. The website can show it, and the automatic school year follows it.',
+        },
+      ],
+      { academic_year: a.academic_year || '', event_date: a.event_date || '' },
+    );
+    const yearSel = form.control('academic_year');
+    const autoOption = yearSel.el.options[0];
+    const yearHelp = yearSel.wrap.querySelector('.help');
+    const why = (source) =>
+      ({
+        event_date: 'from the event date',
+        event: `from the event “${a.event_title}”${a.linked_date ? ` on ${showDay(a.linked_date)}` : ''}`,
+        calendar: `from “${a.event_title}”${a.linked_date ? ` (${showDay(a.linked_date)})` : ''} on the academic calendar`,
+        name: 'from the year in the album’s name',
+        photos: 'from when its first photo was added',
+      })[source] || '';
+    const paintAuto = () => {
+      const date = form.values().event_date;
+      const auto = date ? schoolYearOf(date) : a.base_year;
+      autoOption.textContent = `Automatic (${auto})`;
+      yearHelp.textContent = `Automatic is ${auto}, ${why(date ? 'event_date' : a.base_source)}. School years run from June to May.`;
+    };
+    form.el.addEventListener('input', paintAuto);
+    form.el.addEventListener('change', paintAuto);
+    paintAuto();
+
+    d.body.append(
+      h('p', { class: 'album-details-intro' }, h('strong', a.album), h('span', { class: 'muted' }, ` · ${a.count} photo${a.count === 1 ? '' : 's'}`)),
+      h('p', { class: 'muted album-details-intro' }, 'The website shows albums under the school year they belong to.'),
+      form.el,
+    );
+
+    const send = async (body, done) => {
+      if (busy) return;
+      busy = true;
+      setLoading(save, true);
+      try {
+        await api('/api/admin/gallery/albums/meta', { method: 'PUT', body: { album: a.album, ...body } });
+        toast(done);
+        busy = false;
+        d.close();
+        loadAlbums();
+      } catch (e) {
+        busy = false;
+        setLoading(save, false);
+        form.setErrors(e.fields, e.message);
+        toast(e.message, 'error');
+      }
+    };
+    const save = h('button', {
+      class: 'btn btn-primary',
+      onclick: () => {
+        const v = form.values();
+        send({ academic_year: v.academic_year || null, event_date: v.event_date || null }, 'Album details saved');
+      },
+    }, icon('check'), 'Save');
+    const reset = h('button', {
+      class: 'btn btn-ghost',
+      title: 'Go back to the automatic school year and remove the event date',
+      hidden: !a.academic_year && !a.event_date,
+      onclick: () => send({ academic_year: null, event_date: null }, 'Album details reset'),
+    }, icon('undo'), 'Reset');
+    d.foot.append(h('div', { class: 'left' }, reset), h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'), save);
   }
 
   const renderBulk = () => {

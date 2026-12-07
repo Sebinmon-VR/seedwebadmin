@@ -1,7 +1,8 @@
 import { h, icon, fmt, toast, setLoading } from './ui.js';
 import { api } from './api.js';
 import { limits } from './forms.js';
-import { dashboard } from './pages/dashboard.js';
+import { home } from './pages/home.js';
+import { website } from './pages/website.js';
 import { posts, videos, events, notices } from './pages/content.js';
 import { gallery } from './pages/gallery.js';
 import { enquiries } from './pages/enquiries.js';
@@ -11,42 +12,85 @@ import { siteImages } from './pages/siteImages.js';
 import { siteDocuments } from './pages/siteDocuments.js';
 import { siteText } from './pages/siteText.js';
 import { calendar } from './pages/calendar.js';
+import { people } from './pages/people.js';
+import { strength } from './pages/strength.js';
 
-const NAV = [
-  { items: [{ path: 'dashboard', label: 'Dashboard', icon: 'grid', page: dashboard }] },
+/*
+ * The panel is organised in a few plain areas. Each area opens on its first tab; every tab is
+ * its own address (#/posts, #/gallery…), so old links and deep links keep working.
+ */
+const AREAS = [
+  { id: 'home', label: 'Home', icon: 'home', tabs: [{ path: 'home', label: 'Home', page: home }] },
   {
-    label: 'Content',
-    items: [
-      { path: 'posts', label: 'Posts', icon: 'file', page: posts },
-      { path: 'gallery', label: 'Photo gallery', icon: 'image', page: gallery },
-      { path: 'videos', label: 'Videos', icon: 'video', page: videos },
-      { path: 'events', label: 'Events & live', icon: 'calendar', page: events },
-      { path: 'notices', label: 'Notices', icon: 'megaphone', page: notices },
-      { path: 'calendar', label: 'Academic calendar', icon: 'calendarDays', page: calendar },
-      { path: 'site-text', label: 'Website text', icon: 'type', page: siteText },
-      { path: 'site-images', label: 'Website images', icon: 'layout', page: siteImages },
-      { path: 'site-documents', label: 'Website documents', icon: 'fileDown', page: siteDocuments },
-    ],
-  },
-  { label: 'Admissions', items: [{ path: 'enquiries', label: 'Enquiries', icon: 'inbox', page: enquiries, countKey: 'enquiries' }] },
-  {
-    label: 'Careers',
-    items: [
-      { path: 'jobs', label: 'Job openings', icon: 'briefcase', page: jobs },
-      { path: 'applications', label: 'Applications', icon: 'fileUser', page: applications, countKey: 'applications' },
+    id: 'news',
+    label: 'News & notices',
+    short: 'News',
+    icon: 'megaphone',
+    tabs: [
+      { path: 'posts', label: 'News', page: posts },
+      { path: 'notices', label: 'Notices', page: notices },
+      { path: 'events', label: 'Events & live', page: events },
     ],
   },
   {
-    label: 'Manage',
-    items: [
-      { path: 'settings', label: 'Website settings', icon: 'sliders', page: settings },
-      { path: 'integration', label: 'Website API', icon: 'code', page: integration },
-      { path: 'admins', label: 'Admins', icon: 'users', page: admins },
+    id: 'media',
+    label: 'Photos & videos',
+    short: 'Photos',
+    icon: 'image',
+    tabs: [
+      { path: 'gallery', label: 'Photo albums', page: gallery },
+      { path: 'videos', label: 'Videos', page: videos },
+    ],
+  },
+  {
+    id: 'website',
+    label: 'Website pages',
+    short: 'Website',
+    icon: 'layout',
+    tabs: [
+      { path: 'website', label: 'Pages', page: website },
+      { path: 'site-text', label: 'All words', page: siteText },
+      { path: 'site-images', label: 'All pictures', page: siteImages },
+      { path: 'site-documents', label: 'Documents', page: siteDocuments },
+    ],
+  },
+  {
+    id: 'school',
+    label: 'School',
+    icon: 'school',
+    tabs: [
+      { path: 'people', label: 'Faculty & PTA', page: people },
+      { path: 'strength', label: 'Student strength', page: strength },
+      { path: 'calendar', label: 'Academic calendar', page: calendar },
+    ],
+  },
+  {
+    id: 'admissions',
+    label: 'Admissions & jobs',
+    short: 'Admissions',
+    icon: 'inbox',
+    tabs: [
+      { path: 'enquiries', label: 'Enquiries', page: enquiries, countKey: 'enquiries' },
+      { path: 'jobs', label: 'Job openings', page: jobs },
+      { path: 'applications', label: 'Applications', page: applications, countKey: 'applications' },
+    ],
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    icon: 'sliders',
+    tabs: [
+      { path: 'settings', label: 'Website settings', page: settings },
+      { path: 'admins', label: 'Admins', page: admins },
+      { path: 'account', label: 'My account', page: account },
+      { path: 'integration', label: 'Advanced', page: integration },
     ],
   },
 ];
-const HIDDEN = [{ path: 'account', label: 'My account', page: account }];
-const ROUTES = Object.fromEntries([...NAV.flatMap((s) => s.items), ...HIDDEN].map((r) => [r.path, r]));
+/** On phones: these areas sit in the bottom bar; the rest are under "More". */
+const BOTTOM = ['home', 'news', 'media', 'website'];
+const ROUTES = Object.fromEntries(AREAS.flatMap((a) => a.tabs.map((t) => [t.path, { ...t, area: a }])));
+ROUTES.dashboard = ROUTES.home; // the old address of the home page
 
 const root = document.getElementById('root');
 const app = { user: null, meta: null, brand: { site_name: '', site_logo_url: null } };
@@ -76,7 +120,7 @@ async function boot() {
 async function loadBrand() {
   try {
     const s = await api('/api/admin/settings');
-    app.brand = { site_name: s.site_name, site_logo_url: s.site_logo_url };
+    app.brand = { site_name: s.site_name, site_logo_url: s.site_logo_url, website_url: s.website_url };
   } catch {
     /* keep defaults */
   }
@@ -133,16 +177,17 @@ function renderLogin(message) {
 /* ------------------------------------------------------------------ shell */
 
 function renderShell() {
-  const navEl = h(
-    'nav',
-    { class: 'nav', 'aria-label': 'Main' },
-    NAV.map((section) => [
-      section.label && h('div', { class: 'nav-label' }, section.label),
-      section.items.map((it) =>
-        h('a', { href: `#/${it.path}`, dataset: { path: it.path } }, icon(it.icon), h('span', it.label), it.countKey && h('span', { class: 'count', dataset: { count: it.countKey }, hidden: true })),
-      ),
-    ]),
-  );
+  const areaLink = (a, cls = '') =>
+    h(
+      'a',
+      { href: `#/${a.tabs[0].path}`, class: cls, dataset: { area: a.id } },
+      icon(a.icon),
+      h('span', cls === 'tab-link' ? a.short || a.label : a.label),
+      h('span', { class: 'count', dataset: { areaCount: a.id }, hidden: true }),
+    );
+  const navEl = h('nav', { class: 'nav', 'aria-label': 'Main' }, AREAS.map((a) => areaLink(a)));
+  const site = app.brand.website_url;
+  const viewSite = site && h('a', { class: 'nav-site', href: site, target: '_blank', rel: 'noopener' }, icon('external'), h('span', 'View my website'));
 
   const logout = h('button', { class: 'btn-icon', title: 'Sign out', 'aria-label': 'Sign out' }, icon('logout'));
   logout.addEventListener('click', async () => {
@@ -162,18 +207,21 @@ function renderShell() {
     logout,
   );
 
-  const sidebar = h('aside', { class: 'sidebar' }, brandBlock(), navEl, h('div', { class: 'sidebar-foot' }, meBlock));
+  const sidebar = h('aside', { class: 'sidebar' }, brandBlock(), navEl, h('div', { class: 'sidebar-foot' }, viewSite, meBlock));
   const content = h('main', { class: 'content', id: 'content', tabindex: '-1' });
-  const menuBtn = h('button', { class: 'btn-icon', style: 'color:#fff', 'aria-label': 'Open menu' }, icon('menu'));
+  // phones: a bottom bar with the main areas, and "More" for the rest
+  const moreBtn = h('button', { type: 'button', class: 'tab-link', 'aria-label': 'More' }, icon('menu'), h('span', 'More'), h('span', { class: 'count', dataset: { areaCount: 'more' }, hidden: true }));
+  const tabbar = h('nav', { class: 'tabbar', 'aria-label': 'Main' }, AREAS.filter((a) => BOTTOM.includes(a.id)).map((a) => areaLink(a, 'tab-link')), moreBtn);
   const topTitle = h('strong', { class: 'truncate' }, app.brand.site_name || 'Control Panel');
-  const appEl = h('div', { class: 'app' }, sidebar, h('div', { class: 'main' }, h('div', { class: 'topbar' }, menuBtn, topTitle), content));
-  menuBtn.addEventListener('click', () => appEl.classList.toggle('nav-open'));
+  const topbar = h('div', { class: 'topbar' }, h('div', { class: 'brand-mark' }, app.brand.site_logo_url ? h('img', { src: app.brand.site_logo_url, alt: '' }) : icon('leaf')), topTitle, site && h('a', { class: 'btn btn-sm', href: site, target: '_blank', rel: 'noopener' }, icon('external'), 'Website'));
+  const appEl = h('div', { class: 'app' }, sidebar, h('div', { class: 'main' }, topbar, content), tabbar);
+  moreBtn.addEventListener('click', () => appEl.classList.toggle('nav-open'));
   appEl.addEventListener('click', (e) => {
     if (appEl.classList.contains('nav-open') && (e.target.closest('.nav a') || e.target === appEl)) appEl.classList.remove('nav-open');
   });
 
   root.replaceChildren(appEl);
-  shell = { appEl, navEl, content, sidebar, meBlock };
+  shell = { appEl, navEl, tabbar, content, sidebar, meBlock };
   refreshCounts();
   clearInterval(countTimer);
   countTimer = setInterval(refreshCounts, 60000);
@@ -185,22 +233,38 @@ const COUNTS = {
   applications: ['/api/admin/applications/stats', (n) => `${n} new application${n === 1 ? '' : 's'}`],
 };
 
+const counts = {};
 async function refreshCounts() {
   if (!shell) return;
   await Promise.all(
-    Object.entries(COUNTS).map(async ([key, [endpoint, title]]) => {
+    Object.entries(COUNTS).map(async ([key, [endpoint]]) => {
       try {
-        const s = await api(endpoint);
-        const el = shell?.navEl.querySelector(`[data-count="${key}"]`);
-        if (!el) return;
-        el.textContent = s.new > 99 ? '99+' : s.new;
-        el.hidden = !s.new;
-        el.title = title(s.new);
+        counts[key] = (await api(endpoint)).new || 0;
       } catch {
-        /* ignore */
+        /* keep the last number */
       }
     }),
   );
+  paintCounts();
+}
+/** Badges on tabs (one inbox) and on areas (all their inboxes together). */
+function paintCounts() {
+  if (!shell) return;
+  const show = (el, n, title) => {
+    el.textContent = n > 99 ? '99+' : n;
+    el.hidden = !n;
+    el.title = title || '';
+  };
+  for (const [key, [, title]] of Object.entries(COUNTS)) {
+    document.querySelectorAll(`[data-count="${key}"]`).forEach((el) => show(el, counts[key] || 0, title(counts[key] || 0)));
+  }
+  let more = 0;
+  for (const a of AREAS) {
+    const n = a.tabs.reduce((sum, t) => sum + (t.countKey ? counts[t.countKey] || 0 : 0), 0);
+    document.querySelectorAll(`[data-area-count="${a.id}"]`).forEach((el) => show(el, n, n ? `${n} new` : ''));
+    if (!BOTTOM.includes(a.id)) more += n;
+  }
+  document.querySelectorAll('[data-area-count="more"]').forEach((el) => show(el, more));
 }
 window.addEventListener('enquiries:changed', refreshCounts);
 window.addEventListener('applications:changed', refreshCounts);
@@ -210,7 +274,7 @@ window.addEventListener('applications:changed', refreshCounts);
 function parseHash() {
   const raw = location.hash.replace(/^#\/?/, '');
   const [path, query = ''] = raw.split('?');
-  return { path: path || 'dashboard', query: Object.fromEntries(new URLSearchParams(query)) };
+  return { path: path || 'home', query: Object.fromEntries(new URLSearchParams(query)) };
 }
 
 /*
@@ -243,7 +307,7 @@ function route() {
   }
 
   let { path, query } = parseHash();
-  if (!ROUTES[path]) path = 'dashboard';
+  if (!ROUTES[path]) path = 'home';
   const r = ROUTES[path];
 
   // One-shot params (open "new" form / a specific record) shouldn't re-trigger on reload.
@@ -254,12 +318,29 @@ function route() {
   }
   currentHash = location.hash;
 
-  for (const a of shell.navEl.querySelectorAll('a')) a.classList.toggle('active', a.dataset.path === path);
-  document.title = `${r.label} · ${app.brand.site_name || 'Control Panel'}`;
+  for (const a of shell.appEl.querySelectorAll('[data-area]')) a.classList.toggle('active', a.dataset.area === r.area.id);
+  document.title = `${r.area.id === 'home' ? 'Home' : r.label} · ${app.brand.site_name || 'Control Panel'}`;
   const content = h('main', { class: 'content', id: 'content', tabindex: '-1' });
   shell.content.replaceWith(content);
   shell.content = content;
   window.scrollTo(0, 0);
+  // the area's tabs (News · Notices · Events & live…)
+  if (r.area.tabs.length > 1) {
+    content.append(
+      h(
+        'div',
+        { class: 'area-head' },
+        h('div', { class: 'area-title' }, icon(r.area.icon), r.area.label),
+        h(
+          'nav',
+          { class: 'area-tabs', 'aria-label': r.area.label },
+          r.area.tabs.map((t) =>
+            h('a', { href: `#/${t.path}`, class: t.path === path ? 'active' : '', 'aria-current': t.path === path ? 'page' : null }, t.label, t.countKey && h('span', { class: 'count', dataset: { count: t.countKey }, hidden: true })),
+          ),
+        ),
+      ),
+    );
+  }
 
   const ctx = {
     user: app.user,
@@ -291,6 +372,7 @@ function route() {
   };
   try {
     r.page(content, ctx);
+    paintCounts();
   } catch (e) {
     console.error(e);
     toast('Something went wrong loading this page.', 'error');
