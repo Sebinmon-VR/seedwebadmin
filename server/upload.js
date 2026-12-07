@@ -33,11 +33,25 @@ const KINDS = {
     mb: () => config.limits.fileMb,
     label: 'a document (PDF, Word, Excel, PowerPoint, TXT) or image',
   },
+  // CVs from the website's Careers form. Private: stored under config.cvDir (never served at
+  // /uploads), only sent in the form itself (no chunked uploads), and downloaded by admins only.
+  cv: {
+    private: true,
+    root: () => config.cvDir,
+    dir: '',
+    ext: ['.pdf', '.doc', '.docx'],
+    // octet-stream is what some phones and browsers send for Word files; the extension must still match.
+    mime: /^application\/(pdf|x-pdf|msword|vnd\.openxmlformats-officedocument\.wordprocessingml\.document|octet-stream)$/,
+    mb: () => config.limits.cvMb,
+    label: 'a PDF or Word file (.pdf, .doc or .docx)',
+  },
 };
 
-/** uploads/<kind>/<yyyy-mm>, created on demand. */
+const kindRoot = (kind) => (kind.root ? kind.root() : config.uploadDir);
+
+/** <root>/<kind>/<yyyy-mm> (uploads/images/2026-12, or the private CV folder's 2026-12), created on demand. */
 function monthDir(kind) {
-  const dir = path.join(config.uploadDir, kind.dir, new Date().toISOString().slice(0, 7));
+  const dir = path.join(kindRoot(kind), kind.dir, new Date().toISOString().slice(0, 7));
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -45,12 +59,14 @@ const randomName = (originalName) => `${crypto.randomBytes(12).toString('hex')}$
 
 /**
  * Multer middleware for the given fields.
- * spec: { fieldName: 'image' | 'video' | 'file' | { kind, max } }
+ * spec: { fieldName: 'image' | 'video' | 'file' | 'cv' | { kind, max } }
  *
  * Files arrive either in the multipart body or, from the admin panel, as chunked uploads (see
  * below) named in a `_staged` field. Either way they land in uploads/<kind>/<yyyy-mm>/<random>.<ext>
- * and req.saved[field] holds the relative paths. Image fields are compressed in place first;
- * req.compression holds the byte totals ({ files, before, after }, or null).
+ * (CVs: <cvDir>/<yyyy-mm>/<random>.<ext>) and req.saved[field] holds the paths relative to that
+ * root. Image fields are compressed in place first; req.compression holds the byte totals
+ * ({ files, before, after }, or null). Upload problems become 400 errors whose `details` name
+ * the field ({ cv: 'message' }) when there is one.
  */
 export function uploader(spec) {
   const fields = Object.entries(spec).map(([name, v]) => {
@@ -80,6 +96,8 @@ export function uploader(spec) {
 
   const mw = multer({
     storage,
+    // Browsers send file names as UTF-8 (multer would otherwise read them as Latin-1).
+    defParamCharset: 'utf8',
     limits: { fileSize: maxMb * MB, files: fields.reduce((a, f) => a + f.max, 0), fields: 60 },
     fileFilter(_req, file, cb) {
       const f = byName[file.fieldname];
@@ -87,11 +105,30 @@ export function uploader(spec) {
       const kind = KINDS[f.kind];
       const ext = path.extname(file.originalname).toLowerCase();
       if (!kind.ext.includes(ext) || !kind.mime.test(file.mimetype)) {
-        return cb(new HttpError(400, `"${file.originalname}" must be ${kind.label}.`));
+        const msg = `"${file.originalname}" must be ${kind.label}.`;
+        return cb(new HttpError(400, msg, { [f.name]: msg }));
       }
       cb(null, true);
     },
   }).fields(fields.map((f) => ({ name: f.name, maxCount: f.max })));
+
+  /** A failed multipart read as a 4xx error (a broken or cut-off form is the sender's problem). */
+  const readError = (err) => {
+    if (err instanceof HttpError) return err;
+    if (err instanceof multer.MulterError) {
+      // multer doesn't name the field when the total file count is exceeded; with one field it's that one
+      const f = byName[err.field] || (err.code === 'LIMIT_FILE_COUNT' && fields.length === 1 ? fields[0] : null);
+      const msg =
+        err.code === 'LIMIT_FILE_SIZE'
+          ? `${err.filename ? `"${err.filename}"` : 'File'} is too large (max ${f ? KINDS[f.kind].mb() : maxMb} MB).`
+          : (err.code === 'LIMIT_UNEXPECTED_FILE' || err.code === 'LIMIT_FILE_COUNT') && f
+            ? `Too many files for "${f.name}".`
+            : err.message;
+      return new HttpError(400, msg, f ? { [f.name]: msg } : undefined);
+    }
+    if (err.syscall) return err; // the disk failed: a real server error
+    return new HttpError(400, 'The form could not be read. Please try again.');
+  };
 
   async function finish(req) {
     await claimStaged(req, byName);
@@ -99,14 +136,18 @@ export function uploader(spec) {
     for (const [name, list] of Object.entries(req.files || {})) {
       const kind = KINDS[byName[name].kind];
       const big = list.find((f) => f.size > kind.mb() * MB);
-      if (big) throw new HttpError(400, `"${big.originalname}" is too large (max ${kind.mb()} MB).`);
+      if (big) {
+        const msg = `"${big.originalname}" is too large (max ${kind.mb()} MB).`;
+        throw new HttpError(400, msg, { [name]: msg });
+      }
     }
     // Shrink images in place (same path and format). This never fails the upload.
     const images = Object.entries(req.files || {}).flatMap(([name, list]) => (byName[name].kind === 'image' ? list : []));
     req.compression = await compressUploads(images);
     req.saved = {};
     for (const [name, list] of Object.entries(req.files || {})) {
-      req.saved[name] = list.map((f) => path.relative(config.uploadDir, f.path).split(path.sep).join('/'));
+      const root = kindRoot(KINDS[byName[name].kind]);
+      req.saved[name] = list.map((f) => path.relative(root, f.path).split(path.sep).join('/'));
     }
   }
 
@@ -118,16 +159,7 @@ export function uploader(spec) {
     mw(req, res, (err) => {
       if (err) {
         cleanupRequestFiles(req);
-        if (err instanceof multer.MulterError) {
-          const msg =
-            err.code === 'LIMIT_FILE_SIZE'
-              ? `File is too large (max ${maxMb} MB).`
-              : err.code === 'LIMIT_UNEXPECTED_FILE'
-                ? `Too many files for "${err.field}".`
-                : err.message;
-          return next(new HttpError(400, msg));
-        }
-        return next(err);
+        return next(readError(err));
       }
       finish(req).then(
         () => next(),
@@ -144,12 +176,30 @@ export function cleanupRequestFiles(req) {
   for (const list of Object.values(req.files || {})) for (const f of list) removeFile(f.path, true);
 }
 
-/** Delete a stored upload. Accepts a relative path (as stored in the DB) or an absolute one. */
+const insideDir = (dir, p) => path.resolve(p).startsWith(path.resolve(dir) + path.sep);
+
+/**
+ * Delete a stored upload. Accepts a relative path (as stored in the DB) or an absolute one.
+ * Absolute paths may also point into the private CV folder (cleaning up a request's files).
+ */
 export function removeFile(p, absolute = false) {
   if (!p || /^https?:\/\//.test(p)) return;
   const full = absolute ? p : path.join(config.uploadDir, p);
-  if (!path.resolve(full).startsWith(path.resolve(config.uploadDir) + path.sep)) return;
+  if (!insideDir(config.uploadDir, full) && !(absolute && insideDir(config.cvDir, full))) return;
   fs.rm(full, { force: true }, () => {});
+}
+
+/** Absolute path of a stored CV (cv_file as kept in the DB), or null when it would leave the CV folder. */
+export function cvPath(rel) {
+  if (!rel || typeof rel !== 'string') return null;
+  const full = path.resolve(config.cvDir, rel);
+  return insideDir(config.cvDir, full) ? full : null;
+}
+
+/** Delete a stored CV. */
+export function removeCv(rel) {
+  const full = cvPath(rel);
+  if (full) fs.rm(full, { force: true }, () => {});
 }
 
 /* ------------------------------------------------------------------ chunked uploads
@@ -209,7 +259,7 @@ uploadSessionsRouter.post('/', (req, res) => {
   const size = Number(req.body?.size);
   const type = String(req.body?.type || 'application/octet-stream').slice(0, 200);
   const ext = path.extname(name).toLowerCase();
-  const kinds = Object.values(KINDS).filter((k) => k.ext.includes(ext));
+  const kinds = Object.values(KINDS).filter((k) => !k.private && k.ext.includes(ext));
   if (!kinds.length) throw new HttpError(400, `"${name}" is not a supported file type.`);
   if (!Number.isSafeInteger(size) || size < 1) throw new HttpError(400, `"${name}" is empty or has an invalid size.`);
   const maxMb = Math.max(...kinds.map((k) => k.mb()));
@@ -279,7 +329,7 @@ async function claimStaged(req, byName) {
   req.files ||= {};
   for (const [field, ids] of Object.entries(staged)) {
     const f = byName[field];
-    if (!f || !Array.isArray(ids)) throw new HttpError(400, `Unexpected file field "${field}".`);
+    if (!f || KINDS[f.kind].private || !Array.isArray(ids)) throw new HttpError(400, `Unexpected file field "${field}".`);
     const list = (req.files[field] ||= []);
     if (list.length + ids.length > f.max) throw new HttpError(400, `Too many files for "${field}".`);
     const kind = KINDS[f.kind];

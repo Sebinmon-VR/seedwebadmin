@@ -29,6 +29,9 @@ export const config = {
   dataDir,
   uploadDir: env.UPLOAD_DIR || (onAzure ? path.join(dataDir, 'uploads') : path.join(root, 'uploads')),
   adminDir: path.join(root, 'admin'),
+  // CVs sent with job applications hold personal data, so they live outside the public uploads
+  // folder (which is served at /uploads) and are only handed out to signed-in admins.
+  cvDir: path.join(dataDir, 'private', 'cvs'),
   // WAL needs shared memory, which network file shares (like Azure's /home) don't support reliably.
   sqliteJournalMode: (env.SQLITE_JOURNAL_MODE || (onAzure ? 'DELETE' : 'WAL')).toUpperCase(),
   // The website's address (where its site-images.json lives). Can also be set in Website settings.
@@ -49,6 +52,8 @@ export const config = {
     imageMb: num(env.MAX_IMAGE_MB, 50),
     videoMb: num(env.MAX_VIDEO_MB, 2048),
     fileMb: num(env.MAX_FILE_MB, 100),
+    // CVs come straight from the website's Careers form in one request, not in pieces.
+    cvMb: num(env.MAX_CV_MB, 5),
   },
   // Uploaded images are made smaller without changing their format or dimensions (see server/compress.js).
   //   on        PNG/lossless WebP recompressed losslessly; JPEG/lossy WebP re-encoded at imageQuality
@@ -57,6 +62,15 @@ export const config = {
   imageCompression: imageCompressionMode(env.IMAGE_COMPRESSION),
   imageQuality: Math.min(100, Math.round(num(env.IMAGE_QUALITY, 85))),
 };
+
+// The private CV folder must never end up inside the public uploads folder (e.g. UPLOAD_DIR = DATA_DIR).
+const cvInUploads = path.relative(path.resolve(config.uploadDir), path.resolve(config.cvDir));
+if (!cvInUploads || (!cvInUploads.startsWith('..') && !path.isAbsolute(cvInUploads))) {
+  throw new Error(
+    `UPLOAD_DIR (${config.uploadDir}) contains the private CV folder (${config.cvDir}), so CVs would be public. ` +
+      'Point UPLOAD_DIR at its own folder, e.g. DATA_DIR/uploads.',
+  );
+}
 
 function imageCompressionMode(v) {
   const s = String(v ?? '').trim().toLowerCase();

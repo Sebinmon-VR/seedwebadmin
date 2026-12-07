@@ -19,11 +19,14 @@ export const enquiryFields = [
   { name: 'source', type: 'text', max: 60, label: 'Source' },
 ];
 
-function checkPhone(phone) {
+/** 7 to 15 digits, written with digits, spaces, +, - and brackets only. */
+export function validPhone(phone) {
   const digits = (phone || '').replace(/\D/g, '');
-  if (!/^[+\d\s()-]+$/.test(phone) || digits.length < 7 || digits.length > 15) {
-    throw new HttpError(422, 'Please enter a valid phone number.', { phone: 'invalid' });
-  }
+  return /^[+\d\s()-]+$/.test(phone || '') && digits.length >= 7 && digits.length <= 15;
+}
+
+function checkPhone(phone) {
+  if (!validPhone(phone)) throw new HttpError(422, 'Please enter a valid phone number.', { phone: 'invalid' });
 }
 
 /** Validate + store a new enquiry. Used by the public form and by admins adding walk-ins. */

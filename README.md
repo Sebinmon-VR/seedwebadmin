@@ -1,14 +1,14 @@
 # SEED Web Admin — Website Control Panel
 
-A standalone control panel for managing a website's content and admission enquiries.
-The website itself lives elsewhere. It reads content from this panel's **public API** and
-posts its admission form here.
+A standalone control panel for managing a website's content, admission enquiries and job
+applications. The website itself lives elsewhere. It reads content from this panel's
+**public API** and posts its admission and job application forms here.
 
 ## Features
 
 | Section | What admins can do |
 |---|---|
-| **Dashboard** | New enquiries, live and upcoming events, content counts, a 14-day enquiry chart and quick actions |
+| **Dashboard** | New enquiries, live and upcoming events, content counts, a 14-day enquiry chart, the latest job applications and quick actions |
 | **Posts** | News and articles with a rich-text editor (headings, lists, links, inline images), cover image, category, draft/published status and scheduled publishing |
 | **Photo gallery** | Drag and drop up to 50 photos at a time, sort them into albums, feature or hide photos, bulk delete or move to another album |
 | **Image compression** | Every uploaded picture is made smaller automatically, with the same format, dimensions and visible quality (see [Image compression](#image-compression)) |
@@ -20,8 +20,10 @@ posts its admission form here.
 | **Website images** | Every picture built into the website, grouped by page, showing where each is used and its original size. Replace any picture (button or drag and drop) and the website shows the new one; **Reset** brings back the original. See [Website images](#website-images) |
 | **Website documents** | PDFs and other files the website links to (academic calendar, fee structure…). Replace one and the website links to the new file; **Reset** brings back the original |
 | **Admission enquiries** | An inbox filled by the website form. Status tabs (New, Contacted, Visited, Enrolled, Closed), search, date filters, internal notes, Call/WhatsApp/Email buttons, CSV export (opens in Excel), and manual entry for walk-ins and phone calls |
+| **Job openings** | Vacancies for the website's Careers page: title, department, subject, employment type, location, a short summary, description and requirements (rich text), salary, number of posts and a closing date. Open, Draft, Closed, or Expired once the closing date has passed. See [Careers](#careers) |
+| **Job applications** | An inbox filled by the Careers form, each with the candidate's CV (kept private). Status tabs (New, Shortlisted, Interview, Hired, Rejected), filter by opening, search, **Download CV**, internal notes, Call/WhatsApp/Email buttons and CSV export |
 | **Website settings** | Institution name, logo, website address, contact details, address, map link, social links, and an "admissions open" switch with a message |
-| **Website API** | Built-in developer page listing every endpoint, plus a copy-paste admission form snippet |
+| **Website API** | Built-in developer page listing every endpoint, plus copy-paste admission and job application form snippets |
 | **Admins** | Several admin accounts. Each admin can change their own profile and password |
 
 The panel is responsive and works on phones.
@@ -31,7 +33,7 @@ The panel is responsive and works on phones.
 - **Node.js 22.13+** (uses the built-in `node:sqlite`, so there's no database server to install)
 - Express 5, Multer (uploads), sharp (image compression), Helmet (security headers), sanitize-html
 - The admin UI is plain HTML/CSS/JS ES modules with **no build step**
-- Data is stored in `data/cms.sqlite` and files in `uploads/`
+- Data is stored in `data/cms.sqlite`, files in `uploads/` and CVs in `data/private/cvs/`
 
 ## Getting started
 
@@ -65,7 +67,8 @@ npm run admin:create -- someone@example.com '<new-password>' "Their Name"
 | `MAX_IMAGE_MB`, `MAX_VIDEO_MB`, `MAX_FILE_MB` | Largest file per upload, in MB (defaults `50`, `2048` and `100`). See [Large files](#large-files) |
 | `IMAGE_COMPRESSION` | `on` (default), `lossless` or `off`. See [Image compression](#image-compression) |
 | `IMAGE_QUALITY` | Quality used when re-encoding JPEG and WebP photos, 1–100 (default `85`) |
-| `DATA_DIR`, `UPLOAD_DIR` | Where the database and uploads are stored (default `./data`, `./uploads`; on Azure `/home/data/seedwebadmin`) |
+| `MAX_CV_MB` | Largest CV a candidate can attach on the Careers form, in MB (default `5`) |
+| `DATA_DIR`, `UPLOAD_DIR` | Where the database and uploads are stored (default `./data`, `./uploads`; on Azure `/home/data/seedwebadmin`). CVs always go in `DATA_DIR/private/cvs`, so `UPLOAD_DIR` must not contain that folder (the app refuses to start if it does) |
 
 ## Large files
 
@@ -117,7 +120,7 @@ copy buttons and a ready-made form snippet.
 
 | Method | Endpoint | Returns |
 |---|---|---|
-| GET | `/home` | Everything a homepage needs: settings, ticker, notices, live & upcoming events, latest posts, featured photos & videos, replaced pictures and documents (`site_images`), changed words (`site_text`) and the academic calendar (`calendar`, `null` until one is saved) |
+| GET | `/home` | Everything a homepage needs: settings, ticker, notices, live & upcoming events, latest posts, featured photos & videos, replaced pictures and documents (`site_images`), changed words (`site_text`), the academic calendar (`calendar`, `null` until one is saved) and `open_jobs` (the number of open job openings) |
 | GET | `/settings` | Name, logo, contacts, social links, `admissions_open`, `admission_message` |
 | GET | `/notices?category=&ticker=1&page=&limit=` | Visible notices, with pinned and urgent ones first |
 | GET | `/notices/:id` | One notice |
@@ -131,7 +134,10 @@ copy buttons and a ready-made form snippet.
 | GET | `/site-text` | Words changed under Website text, as `{ items: { key: value } }` |
 | GET | `/calendar` | `{ calendar }`: the academic calendar saved under Academic calendar, or `null` |
 | GET | `/site-images` | Pictures and documents replaced under Website images / Website documents, as `{ items: { key: url } }` |
+| GET | `/jobs` | Open job openings, newest first, as `{ items }` (not paginated). See [Careers](#careers) |
+| GET | `/jobs/:slug` | One open job opening, or 404 |
 | POST | `/enquiries` | Submits an admission enquiry |
+| POST | `/applications` | Submits a job application with a CV (`multipart/form-data`) |
 
 List endpoints return `{ items, total, page, limit, pages }`. Public responses may be cached
 for up to a minute, which is why admins are told changes show "within a minute".
@@ -264,6 +270,81 @@ const res = await fetch('https://admin.example.com/api/public/enquiries', {
 const data = await res.json(); // { ok: true, message } or { error, fields }
 ```
 
+## Careers
+
+**Job openings** fill the website's Careers page and **Job applications** collects what
+candidates send from it.
+
+### Job openings
+
+An opening is shown on the website while its status is **Open** (`published`) and, if it has a
+closing date, until the end of that day in India time. After that it shows as **Expired** in
+the panel and disappears from the website by itself. **Closed** hides it at once; **Draft**
+keeps it hidden until it's ready. Each opening gets a `slug` from its title when it is
+created, which stays the same if the title changes later. Deleting an opening keeps its
+applications (they keep the opening's title).
+
+`GET /api/public/jobs` returns `{ items: [job] }` and `GET /api/public/jobs/:slug` one job:
+
+```json
+{ "id": 3, "slug": "primary-teacher-english", "title": "Primary Teacher – English",
+  "department": "Primary", "subject": "English", "employment_type": "full-time",
+  "location": "SEED Global School, Maranchery, Ponnani", "summary": "Teach English to Grades 1–4.",
+  "description": "<p>…</p>", "requirements": "<ul><li>B.Ed</li></ul>", "salary": "As per norms",
+  "vacancies": 2, "closing_date": "2027-01-15", "published_at": "2026-12-07T09:30:00.000Z" }
+```
+
+`employment_type` is one of `full-time`, `part-time`, `contract`, `visiting`, `internship`;
+`description` and `requirements` are sanitised HTML; `department`, `subject`, `location`,
+`summary`, `salary`, `vacancies` and `closing_date` (the last day to apply, `YYYY-MM-DD`) may be
+`null`.
+
+### Job application form
+
+`POST /api/public/applications` takes `multipart/form-data` (send a `FormData` as it is and
+don't set a `Content-Type` header):
+
+- **Required:** `name`, `phone`, and the CV file in `cv` (PDF or Word: `.pdf`, `.doc`, `.docx`, up to `MAX_CV_MB`, default 5 MB)
+- **Optional:** `email`, `qualification`, `experience`, `message`, and `job_id` (the opening's `id`; leave it out or empty for a general application)
+
+Replies:
+
+| Status | Body |
+|---|---|
+| 201 | `{ ok: true, message }` |
+| 422 | `{ error, fields }` with a message per field (`name`, `phone`, `email`, `cv`, `job_id`). A missing CV, a CV of the wrong type or a CV over the size limit is reported on `cv`; an opening that has closed (or doesn't exist) on `job_id` ("This opening has closed.") |
+| 400 | `{ error }` when the form itself can't be read |
+| 429 | `{ error }` after 5 applications in 10 minutes from the same visitor (counted separately from admission enquiries) |
+
+The same hidden `website` honeypot field as the admission form applies: when it is filled in,
+the reply is a normal 201 but nothing (and no file) is kept.
+
+```js
+const res = await fetch('https://admin.example.com/api/public/applications', {
+  method: 'POST',
+  body: new FormData(document.querySelector('#job-form')), // includes the <input type="file" name="cv">
+});
+const data = await res.json(); // { ok: true, message } or { error, fields }
+```
+
+### CVs are private
+
+CVs hold personal data, so they are **not** stored with the other uploads (which anyone can
+open at `/uploads/...`). They go to `DATA_DIR/private/cvs/<yyyy-mm>/<random>.<ext>`, a folder
+the app never serves. An admin downloads one with **Download CV**
+(`GET /api/admin/applications/:id/cv`, signed-in admins only), which sends it as an attachment
+with its original file name and `Cache-Control: private, no-store`. Deleting an application
+deletes its CV. A CV is accepted only when both its extension and its MIME type are PDF or Word
+(`application/octet-stream` is accepted too, as long as the extension is right).
+
+CVs live inside `DATA_DIR`, so backing up `DATA_DIR` (as below) includes them. Treat those
+backups as personal data.
+
+Admin API: `GET /api/admin/jobs` (`?state=open|expired|draft|closed`, `?q`, `?employment_type`)
+and the usual create/update/delete; `GET /api/admin/applications` (`?status`, `?job=<id>|none`,
+`?q`), `/stats`, `/jobs` (openings with counts), `/export.csv`, `GET|PATCH|DELETE /:id` (status
+and notes) and `GET /:id/cv`.
+
 ## Deploying to Azure App Service
 
 Every push to `main` runs [.github/workflows/azure-deploy.yml](.github/workflows/azure-deploy.yml).
@@ -302,7 +383,7 @@ Until the secret exists, the workflow still builds and tests, but skips deployme
 ### Good to know
 
 - **Custom domain** (e.g. `admin.yourschool.com`): add it under **Custom domains**, then set `PUBLIC_BASE_URL=https://admin.yourschool.com`.
-- **Backups:** everything lives in `/home/data/seedwebadmin` (`cms.sqlite` plus `uploads/`). You can download it from **Advanced Tools (Kudu) → Debug console**.
+- **Backups:** everything lives in `/home/data/seedwebadmin` (`cms.sqlite`, `uploads/` and the candidates' CVs in `private/cvs/`). You can download it from **Advanced Tools (Kudu) → Debug console**.
 - **Large videos:** uploads are sent in pieces, so Azure's 4-minute request limit doesn't apply. They do use the plan's storage (10 GB on B1). For many long videos, consider YouTube links, or a bigger plan.
 - **Upload limits:** if you set `MAX_IMAGE_MB`, `MAX_VIDEO_MB` or `MAX_FILE_MB` under **Environment variables**, those values replace the defaults.
 - **Logs:** **Monitoring → Log stream** shows the server output. That includes the generated admin password if `ADMIN_PASSWORD` was left empty.
@@ -310,7 +391,7 @@ Until the secret exists, the workflow still builds and tests, but skips deployme
 ### Other hosts
 
 On any Node 22.13+ server, run `npm start` behind nginx or Caddy with HTTPS. Set
-`PUBLIC_BASE_URL`, `COOKIE_SECURE=true` and `TRUST_PROXY=1`, and back up `data/` and `uploads/`.
+`PUBLIC_BASE_URL`, `COOKIE_SECURE=true` and `TRUST_PROXY=1`, and back up `data/` (which includes the CVs in `data/private/cvs/`) and `uploads/`.
 
 ## Security notes
 
@@ -320,6 +401,7 @@ On any Node 22.13+ server, run `npm start` behind nginx or Caddy with HTTPS. Set
 - Login is rate-limited to 10 failed attempts per 15 minutes.
 - Uploads are checked by both file extension and MIME type. SVG and HTML files are rejected, and stored files get random names.
 - Upload pieces are accepted only from the signed-in admin who started the upload. They are capped at the declared file size and checked against the field's rules before the file is published.
+- CVs from job applications are stored outside the public uploads folder and can only be downloaded by signed-in admins (see [CVs are private](#cvs-are-private)). Job applications are rate-limited to 5 per 10 minutes per visitor.
 - Post HTML and Website text are sanitised on the server (Website text keeps only inline formatting and safe links).
 - The CSV export escapes values that could run as spreadsheet formulas.
 
@@ -334,7 +416,8 @@ server/
   compress.js       image compression for uploads
   crud.js           shared list/create/update/delete logic
   website.js        reads the lists the website publishes (site-images.json, site-content.json)
-  routes/           content, enquiries, account/settings/dashboard, website text/images/calendar, public API
+  routes/           content, enquiries, careers (job openings, applications, CV downloads),
+                    account/settings/dashboard, website text/images/calendar, public API
 admin/              the control panel UI (static files)
 scripts/            command-line helpers
 ```

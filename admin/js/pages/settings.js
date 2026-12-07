@@ -185,7 +185,7 @@ export function admins(root, ctx) {
 
 export function integration(root, ctx) {
   const base = `${ctx.meta.publicBaseUrl}/api/public`;
-  root.append(pageHead('Website integration', 'How your website reads content from this control panel and sends admission enquiries.'));
+  root.append(pageHead('Website integration', 'How your website reads content from this control panel and sends admission enquiries and job applications.'));
 
   const ep = (method, path, desc) =>
     h('div', { class: 'endpoint' },
@@ -233,6 +233,33 @@ const notices = await fetch('${base}/notices?page=1&limit=10').then((r) => r.jso
 const events  = await fetch('${base}/events?when=upcoming').then((r) => r.json());
 const photos  = await fetch('${base}/gallery?album=Sports%20Day').then((r) => r.json());`;
 
+  const cvMb = ctx.meta.limits?.cvMb || 5;
+  const careersSnippet = `<form id="job-form">
+  <input type="hidden" name="job_id" value="">  <!-- the opening's id; leave empty for a general application -->
+  <input name="name" placeholder="Full name" required>
+  <input name="phone" placeholder="Phone" required>
+  <input name="email" type="email" placeholder="Email">
+  <input name="qualification" placeholder="Qualification, e.g. B.Ed, M.A. English">
+  <input name="experience" placeholder="Experience, e.g. 3 years in CBSE schools">
+  <textarea name="message" placeholder="Anything else"></textarea>
+  <input name="cv" type="file" accept=".pdf,.doc,.docx" required>  <!-- PDF or Word, up to ${cvMb} MB -->
+  <!-- spam trap: keep hidden -->
+  <input name="website" tabindex="-1" autocomplete="off" style="display:none">
+  <button type="submit">Apply</button>
+  <p id="job-result"></p>
+</form>
+<script>
+document.getElementById('job-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const out = document.getElementById('job-result');
+  // Send the FormData as it is (multipart/form-data); don't set a Content-Type header.
+  const res = await fetch('${base}/applications', { method: 'POST', body: new FormData(e.target) });
+  const data = await res.json();
+  out.textContent = res.ok ? data.message : data.error; // data.fields: { name, phone, email, cv, job_id }
+  if (res.ok) e.target.reset();
+});
+</script>`;
+
   const code = (text) => h('div', { style: 'position:relative' }, h('pre', { class: 'code' }, text), h('button', { class: 'btn btn-sm', style: 'position:absolute;top:8px;right:8px', onclick: () => copyText(text) }, icon('copy'), 'Copy'));
 
   root.append(
@@ -247,7 +274,7 @@ const photos  = await fetch('${base}/gallery?album=Sports%20Day').then((r) => r.
       ),
       h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', 'Content endpoints (read-only)')),
         h('div', { class: 'card-body', style: 'padding-top:4px' },
-          ep('GET', '/home', 'Everything a homepage needs: settings, ticker, notices, live & upcoming events, latest posts, featured photos & videos, plus site_images, site_text and calendar.'),
+          ep('GET', '/home', 'Everything a homepage needs: settings, ticker, notices, live & upcoming events, latest posts, featured photos & videos, plus site_images, site_text, calendar and open_jobs (how many job openings are open).'),
           ep('GET', '/settings', 'Website name, logo, contact details, social links, admissions open/closed.'),
           ep('GET', '/notices?category=&ticker=1', 'Currently visible notices (pinned & urgent first). ticker=1 for the scrolling ticker.'),
           ep('GET', '/events?when=upcoming|live|past', 'Events with state (upcoming / live / past / cancelled), live stream embed links, and album + photo_count (published photos in the event’s Photo gallery album).'),
@@ -259,7 +286,10 @@ const photos  = await fetch('${base}/gallery?album=Sports%20Day').then((r) => r.
           ep('GET', '/site-text', 'Words changed under Website text, as { items: { key: value } }. Also in /home as site_text. Keys come from the website’s site-content.json.'),
           ep('GET', '/calendar', 'The academic calendar saved under Academic calendar: { calendar: { year, events: [{ month, day, title, note, tag, album, photos }] } }, or null when the website keeps its own. Also in /home as calendar.'),
           ep('GET', '/site-images', 'Pictures and documents replaced under Website images and Website documents, as { key: url }. Also in /home as site_images.'),
+          ep('GET', '/jobs', 'Open job openings for the Careers page, newest first: { items: [{ id, slug, title, department, subject, employment_type, location, summary, description, requirements, salary, vacancies, closing_date, published_at }] }. description and requirements are HTML. An opening shows while it is open and until the end of its closing date (India time).'),
+          ep('GET', '/jobs/:slug', 'One open job opening (404 once it is closed, a draft or past its closing date).'),
           ep('POST', '/enquiries', 'Submit an admission enquiry (student_name and phone are required). Limited to 5 per 10 minutes per visitor.'),
+          ep('POST', '/applications', `Apply for a job (multipart/form-data): name and phone required; email, qualification, experience, message optional; job_id optional (empty = general application); the CV file in cv is required (PDF or Word, up to ${cvMb} MB). Errors: 422 { error, fields }. Limited to 5 per 10 minutes per visitor.`),
         ),
       ),
       h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', 'Reading content')), h('div', { class: 'card-body' }, code(fetchSnippet))),
@@ -267,6 +297,12 @@ const photos  = await fetch('${base}/gallery?album=Sports%20Day').then((r) => r.
         h('div', { class: 'card-body' },
           h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'Paste this into your website’s admissions page. Accepted fields: student_name, parent_name, phone, email, class_applying, date_of_birth (YYYY-MM-DD), previous_school, message, source.'),
           code(formSnippet),
+        ),
+      ),
+      h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', 'Job application form')),
+        h('div', { class: 'card-body' },
+          h('p', { class: 'muted', style: 'margin:0 0 12px' }, `For the Careers page. Put each opening’s id from /jobs in job_id. CVs are stored privately: only signed-in admins can download them, under Applications.`),
+          code(careersSnippet),
         ),
       ),
     ),

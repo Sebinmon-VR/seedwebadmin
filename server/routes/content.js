@@ -263,12 +263,18 @@ const OPTION_FIELDS = {
   videos: ['category'],
   notices: ['category'],
   enquiries: ['class_applying'],
+  jobs: ['department', 'subject'],
 };
+// Suggested before anything has been typed in.
+const OPTION_DEFAULTS = { 'jobs/department': ['Pre-Primary', 'Primary', 'Administration'] };
 contentRouter.get('/options/:table/:field', (req, res) => {
   const { table, field } = req.params;
   if (!OPTION_FIELDS[table]?.includes(field)) throw new HttpError(404, 'Unknown option list.');
   const rows = db
     .prepare(`SELECT DISTINCT ${field} AS v FROM ${table} WHERE ${field} IS NOT NULL AND ${field} <> '' ORDER BY ${field} LIMIT 200`)
     .all();
-  res.json({ items: rows.map((r) => r.v) });
+  const defaults = OPTION_DEFAULTS[`${table}/${field}`] || [];
+  const items = [...new Set([...rows.map((r) => r.v), ...defaults])];
+  if (defaults.length) items.sort((a, b) => a.localeCompare(b));
+  res.json({ items });
 });

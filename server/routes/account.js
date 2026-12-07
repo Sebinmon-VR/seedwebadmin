@@ -15,6 +15,7 @@ import {
 } from '../auth.js';
 import { HttpError, clientIp, nowIso, fileUrl } from '../util.js';
 import { eventWhen } from './content.js';
+import { openJobScope } from './careers.js';
 
 /* ---------------------------------------------------------------- auth */
 
@@ -189,6 +190,7 @@ dashboardRouter.get('/', (_req, res) => {
   const upcoming = [];
   const upP = [];
   eventWhen('upcoming', upcoming, upP);
+  const jobs = openJobScope();
 
   // Enquiries per day for the last 14 days (UTC days).
   const days = [];
@@ -217,10 +219,16 @@ dashboardRouter.get('/', (_req, res) => {
       enquiries_new: count(`SELECT COUNT(*) AS n FROM enquiries WHERE status = 'new'`),
       enquiries_week: count('SELECT COUNT(*) AS n FROM enquiries WHERE created_at >= ?', weekAgo),
       enquiries_total: count('SELECT COUNT(*) AS n FROM enquiries'),
+      applications_new: count(`SELECT COUNT(*) AS n FROM applications WHERE status = 'new'`),
+      applications_total: count('SELECT COUNT(*) AS n FROM applications'),
+      jobs_open: count(`SELECT COUNT(*) AS n FROM jobs WHERE ${jobs.where.join(' AND ')}`, ...jobs.params),
     },
     enquiries_by_day: days.map((d) => ({ date: d, count: perDay[d] || 0 })),
     recent_enquiries: plainAll(
       db.prepare('SELECT id, student_name, parent_name, phone, class_applying, status, created_at FROM enquiries ORDER BY created_at DESC LIMIT 6').all(),
+    ),
+    recent_applications: plainAll(
+      db.prepare('SELECT id, name, phone, job_title, status, created_at FROM applications ORDER BY created_at DESC, id DESC LIMIT 4').all(),
     ),
     live_events: plainAll(
       db.prepare(`SELECT id, title, venue, start_at, end_at, live_url FROM events WHERE status = 'published' AND ${live.join(' AND ')} ORDER BY start_at`).all(...liveP),
