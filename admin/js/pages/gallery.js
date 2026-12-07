@@ -178,7 +178,10 @@ export function gallery(root, ctx) {
   function openUploader() {
     let files = [];
     let busy = false;
-    const d = drawer({ title: 'Upload photos', onClose: () => {} });
+    const startAlbum = state.album && state.album !== '__none' ? state.album : '';
+    // the title says where the photos go (e.g. opened from an event's or calendar day's "Photos")
+    const titleFor = (album) => (album.trim() ? `Upload photos: ${album.trim()}` : 'Upload photos');
+    const d = drawer({ title: titleFor(startAlbum), onClose: () => {} });
     d.layer.canClose = () => !busy;
 
     const input = h('input', { type: 'file', accept: ACCEPT.image, multiple: true, hidden: true });
@@ -223,8 +226,9 @@ export function gallery(root, ctx) {
         { name: 'status', label: 'Visibility', type: 'select', options: [{ value: 'published', label: 'Published' }, { value: 'draft', label: 'Hidden' }] },
         { name: 'is_featured', type: 'toggle', toggleLabel: 'Feature on the homepage' },
       ],
-      { album: state.album && state.album !== '__none' ? state.album : '' },
+      { album: startAlbum },
     );
+    form.el.addEventListener('input', () => d.setTitle(titleFor(form.values().album || '')));
 
     d.body.append(zone, input, thumbs, count, h('div', { style: 'height:20px' }), form.el);
     const bar = h('div', { class: 'progress', style: 'flex:1;max-width:240px', hidden: true }, h('div'));

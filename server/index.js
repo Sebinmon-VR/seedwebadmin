@@ -10,6 +10,8 @@ import { enquiriesRouter } from './routes/enquiries.js';
 import { authRouter, usersRouter, settingsRouter, dashboardRouter } from './routes/account.js';
 import { publicRouter } from './routes/public.js';
 import { siteImagesRouter } from './routes/siteImages.js';
+import { siteTextRouter } from './routes/siteText.js';
+import { calendarRouter } from './routes/calendar.js';
 
 fs.mkdirSync(config.uploadDir, { recursive: true });
 
@@ -29,7 +31,7 @@ app.use(
         // http: only without HTTPS (local testing), so a website on http://localhost can be previewed
         imgSrc: ["'self'", 'data:', 'blob:', 'https:', ...(config.cookieSecure ? [] : ['http:'])],
         mediaSrc: ["'self'", 'blob:', 'https:'],
-        frameSrc: ['https://www.youtube.com', 'https://player.vimeo.com', 'https://www.facebook.com'],
+        frameSrc: ['https://www.youtube.com', 'https://player.vimeo.com', 'https://www.facebook.com', 'https://www.instagram.com'],
         connectSrc: ["'self'"],
         objectSrc: ["'none'"],
         upgradeInsecureRequests: config.cookieSecure ? [] : null,
@@ -61,6 +63,8 @@ app.use('/api/admin/enquiries', enquiriesRouter);
 app.use('/api/admin/users', usersRouter);
 app.use('/api/admin/settings', settingsRouter);
 app.use('/api/admin/site-images', siteImagesRouter);
+app.use('/api/admin/site-text', siteTextRouter);
+app.use('/api/admin/calendar', calendarRouter);
 app.use('/api/admin', contentRouter);
 
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Endpoint not found.')));

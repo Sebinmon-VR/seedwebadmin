@@ -7,6 +7,9 @@ import { gallery } from './pages/gallery.js';
 import { enquiries } from './pages/enquiries.js';
 import { settings, account, admins, integration } from './pages/settings.js';
 import { siteImages } from './pages/siteImages.js';
+import { siteDocuments } from './pages/siteDocuments.js';
+import { siteText } from './pages/siteText.js';
+import { calendar } from './pages/calendar.js';
 
 const NAV = [
   { items: [{ path: 'dashboard', label: 'Dashboard', icon: 'grid', page: dashboard }] },
@@ -18,7 +21,10 @@ const NAV = [
       { path: 'videos', label: 'Videos', icon: 'video', page: videos },
       { path: 'events', label: 'Events & live', icon: 'calendar', page: events },
       { path: 'notices', label: 'Notices', icon: 'megaphone', page: notices },
+      { path: 'calendar', label: 'Academic calendar', icon: 'calendarDays', page: calendar },
+      { path: 'site-text', label: 'Website text', icon: 'type', page: siteText },
       { path: 'site-images', label: 'Website images', icon: 'layout', page: siteImages },
+      { path: 'site-documents', label: 'Website documents', icon: 'fileDown', page: siteDocuments },
     ],
   },
   { label: 'Admissions', items: [{ path: 'enquiries', label: 'Enquiries', icon: 'inbox', page: enquiries, countKey: 'enquiries' }] },
@@ -187,8 +193,35 @@ function parseHash() {
   return { path: path || 'dashboard', query: Object.fromEntries(new URLSearchParams(query)) };
 }
 
+/*
+ * Pages with unsaved work can ask before the admin leaves (ctx.setLeaveGuard(() => okToLeave)),
+ * and tidy up when they are left (ctx.onLeave(fn)).
+ */
+let leaveGuard = null;
+let leaveFns = [];
+let currentHash = location.hash;
+let skipNextRoute = false;
+
 function route() {
   if (!shell) return;
+  if (skipNextRoute) {
+    skipNextRoute = false;
+    return;
+  }
+  if (leaveGuard && location.hash !== currentHash && !leaveGuard()) {
+    skipNextRoute = true; // put the address back without re-drawing the page (and losing the work)
+    location.hash = currentHash;
+    return;
+  }
+  leaveGuard = null;
+  for (const fn of leaveFns.splice(0)) {
+    try {
+      fn();
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
   let { path, query } = parseHash();
   if (!ROUTES[path]) path = 'dashboard';
   const r = ROUTES[path];
@@ -199,6 +232,7 @@ function route() {
     const q = new URLSearchParams(keep).toString();
     history.replaceState(null, '', `#/${path}${q ? `?${q}` : ''}`);
   }
+  currentHash = location.hash;
 
   for (const a of shell.navEl.querySelectorAll('a')) a.classList.toggle('active', a.dataset.path === path);
   document.title = `${r.label} · ${app.brand.site_name || 'Control Panel'}`;
@@ -220,6 +254,19 @@ function route() {
       await loadBrand();
       renderShell();
       route();
+    },
+    /** fn() returns true when it is fine to leave this page (e.g. nothing unsaved, or the admin agreed). */
+    setLeaveGuard(fn) {
+      leaveGuard = fn;
+    },
+    onLeave(fn) {
+      leaveFns.push(fn);
+    },
+    /** Change the page's address (e.g. a remembered filter) without re-drawing it. */
+    replaceQuery(params) {
+      const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v !== null && v !== undefined)).toString();
+      history.replaceState(null, '', `#/${path}${q ? `?${q}` : ''}`);
+      currentHash = location.hash;
     },
   };
   try {

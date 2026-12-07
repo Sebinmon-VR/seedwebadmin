@@ -42,7 +42,8 @@ export function siteImages(root) {
   }
 
   function render() {
-    const { error, website_url: site, items } = state.data;
+    const { error, website_url: site } = state.data;
+    const items = state.data.items.filter((i) => i.kind !== 'document'); // documents have their own page
     notice.replaceChildren();
     if (error === 'missing') {
       summary.textContent = '';
@@ -57,7 +58,7 @@ export function siteImages(root) {
       return;
     }
     if (error) notice.append(h('div', { class: 'alert', style: 'margin:12px 14px 0' }, error, ' Pictures you already replaced are still listed.'));
-    else if (site) notice.append(h('p', { class: 'muted si-source' }, 'Pictures on ', h('a', { href: site, target: '_blank', rel: 'noopener' }, site.replace(/^https?:\/\//, '')), '.'));
+    else if (site) notice.append(h('p', { class: 'muted si-source' }, 'Pictures on ', h('a', { href: site, target: '_blank', rel: 'noopener' }, site.replace(/^https?:\/\//, '')), '. PDFs and other files are under ', h('a', { href: '#/site-documents' }, 'Website documents'), '.'));
 
     const replaced = items.filter((i) => i.url).length;
     summary.textContent = `${items.length} picture${items.length === 1 ? '' : 's'} · ${replaced} replaced`;

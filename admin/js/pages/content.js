@@ -47,7 +47,7 @@ export const posts = resourcePage({
 
 export const videos = resourcePage({
   title: 'Videos',
-  description: 'Upload video files or add YouTube, Vimeo and Facebook links.',
+  description: 'Upload video files or add YouTube, Instagram, Facebook and Vimeo links.',
   endpoint: '/api/admin/videos',
   singular: 'video',
   plural: 'videos',
@@ -71,7 +71,7 @@ export const videos = resourcePage({
           extra: r.is_featured ? h('span', { title: 'Featured', style: 'color:#d97706;margin-left:6px' }, icon('star')) : null,
         }),
     },
-    { label: 'Source', render: (r) => (r.source === 'upload' ? badge('Uploaded', 'blue') : badge(r.embed_url ? hostName(r.url) : 'Link', 'purple')) },
+    { label: 'Source', render: (r) => (r.source === 'upload' ? badge('Uploaded', 'blue') : badge(PLATFORM[r.platform] || (r.embed_url ? hostName(r.url) : 'Link'), 'purple')) },
     { label: 'Status', render: (r) => statusBadge(r.status) },
     { label: 'Added', class: 'hide-sm nowrap muted', render: (r) => fmt.date(r.created_at) },
   ],
@@ -90,13 +90,22 @@ export const videos = resourcePage({
       type: 'segmented',
       span: 2,
       options: [
-        { value: 'link', label: 'YouTube / Vimeo / link' },
+        { value: 'link', label: 'YouTube / Instagram / Facebook / Vimeo link' },
         { value: 'upload', label: 'Upload a file' },
       ],
     },
-    { name: 'url', label: 'Video link', type: 'url', span: 2, required: true, placeholder: 'https://www.youtube.com/watch?v=…', help: 'YouTube, Vimeo, Facebook or a direct .mp4 link.', showIf: (v) => v.source === 'link' },
+    {
+      name: 'url',
+      label: 'Video link',
+      type: 'url',
+      span: 2,
+      required: true,
+      placeholder: 'https://www.youtube.com/watch?v=…',
+      help: 'Paste a YouTube, Instagram (reel or post), Facebook or Vimeo link, or a direct .mp4 link.',
+      showIf: (v) => v.source === 'link',
+    },
     { name: 'file', label: 'Video file', type: 'video', required: true, showIf: (v) => v.source === 'upload' },
-    { name: 'thumbnail', label: 'Thumbnail (optional)', type: 'image', help: 'YouTube links get a thumbnail automatically.' },
+    { name: 'thumbnail', label: 'Thumbnail (optional)', type: 'image', help: 'YouTube links get a thumbnail automatically. For Instagram and Facebook, upload one.' },
     { name: 'description', label: 'Description', type: 'textarea', rows: 3, span: 2 },
     { name: 'category', label: 'Category', datalist: 'videos/category' },
     { name: 'status', label: 'Status', type: 'select', options: STATUS_OPTIONS },
@@ -104,16 +113,42 @@ export const videos = resourcePage({
   ],
 });
 
+const PLATFORM = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook', vimeo: 'Vimeo' };
+
 function hostName(url) {
   try {
     const host = new URL(url).hostname.replace(/^www\.|^m\./, '');
-    return host.includes('youtu') ? 'YouTube' : host.includes('vimeo') ? 'Vimeo' : host.includes('facebook') || host === 'fb.watch' ? 'Facebook' : host;
+    if (host.includes('youtu')) return 'YouTube';
+    if (host.includes('instagram')) return 'Instagram';
+    if (host.includes('vimeo')) return 'Vimeo';
+    if (host.includes('facebook') || host === 'fb.watch') return 'Facebook';
+    return host;
   } catch {
     return 'Link';
   }
 }
 
 /* ------------------------------------------------------------------ events */
+
+/** "Photos" in the events list: opens the Photo gallery uploader for the event's album (named after the event if it has none). */
+function eventPhotosButton(r) {
+  return h('button', {
+    class: 'btn btn-sm',
+    title: r.album ? `Add or see photos in the album “${r.album}”` : 'Add photos of this event to the Photo gallery',
+    onclick: async () => {
+      let album = r.album;
+      if (!album) {
+        album = r.title.trim().slice(0, 120);
+        try {
+          await api(`/api/admin/events/${r.id}`, { method: 'PATCH', body: { album } });
+        } catch (e) {
+          return toast(e.message, 'error');
+        }
+      }
+      location.hash = `#/gallery?album=${encodeURIComponent(album)}&new=1`;
+    },
+  }, icon('image'), r.photo_count ? `Photos (${r.photo_count})` : 'Photos');
+}
 
 export const stateBadge = (s) =>
   ({ live: badge('Live now', 'live'), upcoming: badge('Upcoming', 'blue'), past: badge('Past'), cancelled: badge('Cancelled', 'red') })[s] || badge(s);
@@ -141,7 +176,24 @@ export const events = resourcePage({
           'div',
           { class: 'cell-main' },
           h('div', { class: 'date-chip' }, h('span', d.toLocaleDateString(undefined, { month: 'short' })), h('b', d.getDate())),
-          h('div', { style: 'min-width:0' }, h('div', { class: 'cell-title' }, r.title), h('div', { class: 'cell-sub truncate' }, [fmt.time(r.start_at), r.venue].filter(Boolean).join(' · '))),
+          h(
+            'div',
+            { style: 'min-width:0' },
+            h('div', { class: 'cell-title' }, r.title),
+            h('div', { class: 'cell-sub truncate' }, [fmt.time(r.start_at), r.venue].filter(Boolean).join(' · ')),
+            r.album &&
+              h(
+                'a',
+                {
+                  class: 'cell-sub cell-photos',
+                  href: `#/gallery?album=${encodeURIComponent(r.album)}`,
+                  title: `Album “${r.album}” in the Photo gallery`,
+                  onclick: (e) => e.stopPropagation(),
+                },
+                icon('image'),
+                r.photo_count ? ` ${r.photo_count} photo${r.photo_count === 1 ? '' : 's'}` : ' No photos yet',
+              ),
+          ),
         );
       },
     },
@@ -149,22 +201,24 @@ export const events = resourcePage({
     { label: 'Live stream', class: 'hide-sm', render: (r) => (r.live_url ? h('a', { href: r.live_url, target: '_blank', rel: 'noopener', onclick: (e) => e.stopPropagation() }, icon('live'), ' Stream link') : h('span', { class: 'faint' }, '—')) },
     { label: 'Status', class: 'hide-sm', render: (r) => statusBadge(r.status) },
   ],
-  rowActions: (r, reload) =>
+  rowActions: (r, reload) => [
+    eventPhotosButton(r),
     r.status !== 'cancelled' &&
-    (r.is_live || r.state !== 'live') &&
-    h('button', {
-      class: `btn btn-sm ${r.is_live ? 'btn-danger' : ''}`,
-      title: r.is_live ? 'Stop showing as live' : 'Show as LIVE NOW on the website',
-      onclick: async () => {
-        try {
-          await api(`/api/admin/events/${r.id}`, { method: 'PATCH', body: { is_live: !r.is_live } });
-          toast(r.is_live ? 'Live ended' : `"${r.title}" is now live`);
-          reload();
-        } catch (e) {
-          toast(e.message, 'error');
-        }
-      },
-    }, icon('live'), r.is_live ? 'End live' : 'Go live'),
+      (r.is_live || r.state !== 'live') &&
+      h('button', {
+        class: `btn btn-sm ${r.is_live ? 'btn-danger' : ''}`,
+        title: r.is_live ? 'Stop showing as live' : 'Show as LIVE NOW on the website',
+        onclick: async () => {
+          try {
+            await api(`/api/admin/events/${r.id}`, { method: 'PATCH', body: { is_live: !r.is_live } });
+            toast(r.is_live ? 'Live ended' : `"${r.title}" is now live`);
+            reload();
+          } catch (e) {
+            toast(e.message, 'error');
+          }
+        },
+      }, icon('live'), r.is_live ? 'End live' : 'Go live'),
+  ],
   fields: [
     { name: 'title', label: 'Event title', required: true, span: 2, placeholder: 'e.g. Annual Day Celebration' },
     { name: 'start_at', label: 'Starts', type: 'datetime', required: true },
@@ -172,6 +226,14 @@ export const events = resourcePage({
     { name: 'venue', label: 'Venue', span: 2, placeholder: 'e.g. Main Auditorium' },
     { name: 'cover_image', label: 'Cover image', type: 'image' },
     { name: 'description', label: 'Description', type: 'textarea', rows: 4, span: 2 },
+    {
+      name: 'album',
+      label: 'Photo album',
+      datalist: 'gallery/album',
+      span: 2,
+      placeholder: 'e.g. Annual Day 2026',
+      help: 'Photos from this event. Use the same album name when uploading in Photo gallery, or click Photos in the list.',
+    },
     { type: 'section', label: 'Live streaming' },
     { name: 'live_url', label: 'Live stream link', type: 'url', span: 2, placeholder: 'https://www.youtube.com/live/…', help: 'YouTube Live, Facebook Live, Zoom or any stream link.' },
     { name: 'is_live', type: 'toggle', toggleLabel: 'Show as LIVE NOW', help: 'Events are also shown as live automatically between their start and end time.' },

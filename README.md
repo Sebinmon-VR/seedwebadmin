@@ -11,10 +11,13 @@ posts its admission form here.
 | **Dashboard** | New enquiries, live and upcoming events, content counts, a 14-day enquiry chart and quick actions |
 | **Posts** | News and articles with a rich-text editor (headings, lists, links, inline images), cover image, category, draft/published status and scheduled publishing |
 | **Photo gallery** | Drag and drop up to 50 photos at a time, sort them into albums, feature or hide photos, bulk delete or move to another album |
-| **Videos** | Upload video files (MP4/WEBM/MOV) with a progress bar, or paste YouTube / Vimeo / Facebook links (embed URL and thumbnail are worked out automatically) |
-| **Events & live** | Events with start and end times, venue, cover image and live-stream link. A **Go live / End live** button. An event also counts as live automatically between its start and end times |
+| **Videos** | Upload video files (MP4/WEBM/MOV) with a progress bar, or paste YouTube, Instagram (reels and posts), Facebook or Vimeo links. The embed URL, the platform and (for YouTube) the thumbnail are worked out automatically |
+| **Events & live** | Events with start and end times, venue, cover image, live-stream link and a **photo album**. A **Go live / End live** button, and a **Photos** button that opens the photo uploader for the event's album. An event also counts as live automatically between its start and end times. See [Event and calendar photos](#event-and-calendar-photos) |
 | **Notices** | Circulars and announcements with a priority (normal, important, urgent), pin to top, scrolling-ticker flag, "show from" and "hide after" dates, and a PDF/Word/Excel attachment |
+| **Academic calendar** | The school year at a glance: days grouped by month (June to May) with a title, note, type and photo album. Starts from the calendar built into the website; once saved here, the website shows this one. See [Academic calendar](#academic-calendar) |
+| **Website text** | Every heading, paragraph, button and link on the website, page by page. Change words (with italic accent, bold and links), link addresses and YouTube videos; **Find & replace** across the whole site (e.g. a phone number, including its `tel:` and WhatsApp links); **Reset** brings back the original. See [Website text](#website-text) |
 | **Website images** | Every picture built into the website, grouped by page, showing where each is used and its original size. Replace any picture (button or drag and drop) and the website shows the new one; **Reset** brings back the original. See [Website images](#website-images) |
+| **Website documents** | PDFs and other files the website links to (academic calendar, fee structure…). Replace one and the website links to the new file; **Reset** brings back the original |
 | **Admission enquiries** | An inbox filled by the website form. Status tabs (New, Contacted, Visited, Enrolled, Closed), search, date filters, internal notes, Call/WhatsApp/Email buttons, CSV export (opens in Excel), and manual entry for walk-ins and phone calls |
 | **Website settings** | Institution name, logo, website address, contact details, address, map link, social links, and an "admissions open" switch with a message |
 | **Website API** | Built-in developer page listing every endpoint, plus a copy-paste admission form snippet |
@@ -54,7 +57,7 @@ npm run admin:create -- someone@example.com '<new-password>' "Their Name"
 | `PORT` | Port to listen on (default `4000`) |
 | `PUBLIC_BASE_URL` | Public URL of this panel, e.g. `https://admin.example.com`. Used to build absolute image/video URLs in the API |
 | `ALLOWED_ORIGINS` | Comma-separated website origins allowed to call the API from the browser, e.g. `https://www.example.com,https://example.com`. `*` allows any origin |
-| `WEBSITE_URL` | Optional. The website's address, where **Website images** finds `site-images.json`. The **Website address** in Website settings takes precedence |
+| `WEBSITE_URL` | Optional. The website's address, where **Website text**, **Website images**, **Website documents** and **Academic calendar** find `site-content.json` and `site-images.json`. The **Website address** in Website settings takes precedence |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | First admin account (used only when no admin exists yet) |
 | `COOKIE_SECURE` | Set to `true` when served over HTTPS |
 | `TRUST_PROXY` | Number of reverse proxies in front of the app (e.g. `1` behind nginx), so rate limits see real visitor IPs |
@@ -69,41 +72,128 @@ copy buttons and a ready-made form snippet.
 
 | Method | Endpoint | Returns |
 |---|---|---|
-| GET | `/home` | Everything a homepage needs: settings, ticker, notices, live & upcoming events, latest posts, featured photos & videos, and replaced pictures (`site_images`) |
+| GET | `/home` | Everything a homepage needs: settings, ticker, notices, live & upcoming events, latest posts, featured photos & videos, replaced pictures and documents (`site_images`), changed words (`site_text`) and the academic calendar (`calendar`, `null` until one is saved) |
 | GET | `/settings` | Name, logo, contacts, social links, `admissions_open`, `admission_message` |
 | GET | `/notices?category=&ticker=1&page=&limit=` | Visible notices, with pinned and urgent ones first |
 | GET | `/notices/:id` | One notice |
-| GET | `/events?when=upcoming\|live\|past` | Events with `state` (`upcoming`, `live`, `past`, `cancelled`) and `live_embed_url` |
+| GET | `/events?when=upcoming\|live\|past` | Events with `state` (`upcoming`, `live`, `past`, `cancelled`), `live_embed_url`, `album` and `photo_count` (published photos in that album) |
 | GET | `/events/:id` | One event |
 | GET | `/posts?category=&q=&page=&limit=` | Published posts (summary fields) |
 | GET | `/posts/:slug` | One post including `content` (sanitised HTML) |
 | GET | `/gallery?album=&featured=1` | Photos |
-| GET | `/gallery/albums` | Albums with photo counts and cover image |
-| GET | `/videos?category=&featured=1` | Videos with `video_url`, `embed_url`, `thumbnail_url` |
-| GET | `/site-images` | Pictures replaced under Website images, as `{ items: { key: url } }` |
+| GET | `/gallery/albums` | Albums with `count`, `updated_at` and `cover_url`, plus `event_title` / `event_date` when an event (or a day on the academic calendar) uses the album |
+| GET | `/videos?category=&featured=1` | Videos with `video_url`, `embed_url`, `thumbnail_url` and `platform` (`youtube`, `instagram`, `facebook`, `vimeo`, `file` for uploads, or `link`) |
+| GET | `/site-text` | Words changed under Website text, as `{ items: { key: value } }` |
+| GET | `/calendar` | `{ calendar }`: the academic calendar saved under Academic calendar, or `null` |
+| GET | `/site-images` | Pictures and documents replaced under Website images / Website documents, as `{ items: { key: url } }` |
 | POST | `/enquiries` | Submits an admission enquiry |
 
-List endpoints return `{ items, total, page, limit, pages }`.
+List endpoints return `{ items, total, page, limit, pages }`. Public responses may be cached
+for up to a minute, which is why admins are told changes show "within a minute".
 
-### Website images
+### What the website publishes about itself
 
-The website lists its own pictures in a file at `<website address>/site-images.json`:
+Website text, images, documents and the academic calendar all work the same way: the
+website's build writes lists of what it contains next to its pages, the panel reads them from
+**Website settings → Website address** (or `WEBSITE_URL`), and stores only what admins
+change. Until something is changed, the website shows its own built-in content, so the site
+never depends on the panel to show its pages.
+
+The lists are cached for 5 minutes; **Refresh list** reloads them. They are generated by the
+website's build, so **the website must be rebuilt and deployed once** before new pages,
+texts, pictures or documents appear in the panel (and again whenever its pages change).
+
+#### Website images and documents
+
+`<website address>/site-images.json`:
 
 ```json
 { "images": [
   { "key": "team/principal", "src": "assets/img/team/principal.webp",
-    "label": "J P Karthika, Principal", "pages": ["About"], "group": "About" }
+    "label": "J P Karthika, Principal", "pages": ["About"], "group": "About" },
+  { "key": "docs/Academic-Calendar-2025-26", "kind": "document", "src": "docs/Academic-Calendar-2025-26.pdf",
+    "label": "Academic calendar", "pages": ["Home", "Academics"], "group": "Documents" }
 ] }
 ```
 
-The panel reads that list (cached for 5 minutes; **Refresh list** reloads it) and stores only
-the replacements. The website asks for `/site-images` (or `site_images` in `/home`) and swaps
-in the replacement wherever it uses that picture. Until a picture is replaced, the website
-keeps its built-in image, so the site never depends on the panel to show its pictures.
+Items with `"kind": "document"` (keys starting with `docs/`) are listed under **Website
+documents** and replaced with a PDF, Word, Excel, PowerPoint, text or image file; everything
+else is a picture under **Website images**. The website asks for `/site-images` (or
+`site_images` in `/home`) and swaps in the replacement wherever it uses that picture or links
+to that document.
 
-To use it, enter the website's address in **Website settings → Website address** (or set
-`WEBSITE_URL`). For the SEED website the list is generated by its build, so new pictures
-appear in the panel after the website is deployed.
+#### Website text
+
+`<website address>/site-content.json`:
+
+```json
+{
+  "version": 1,
+  "generated": "2026-12-07T10:00:00.000Z",
+  "pages": [
+    { "id": "all", "label": "Every page: header, menu & footer", "url": "index.html" },
+    { "id": "about", "label": "About", "url": "about.html" }
+  ],
+  "items": [
+    { "key": "about/story/h2-3fa9c1", "page": "about", "section": "Our story", "anchor": "story",
+      "type": "text", "label": "Heading", "default": "A seed planted in <em>Maranchery</em>" },
+    { "key": "about/story/a-77b0e2@href", "page": "about", "section": "Our story", "anchor": "story",
+      "type": "link", "label": "Link", "default": "#leadership", "parent": "about/story/a-77b0e2" }
+  ],
+  "calendar": { "year": "2025–26", "tags": [{ "value": "celebration", "label": "Celebration" }],
+                "events": [{ "month": "Jun", "day": "02", "title": "Opening Day", "note": "", "tag": "milestone" }] }
+}
+```
+
+Items are listed in page order, grouped by `section`; `anchor` (optional) is used for the
+**View on website** link, and `parent` attaches a link, video or attribute to the text on the
+same element. What can be saved is worked out from the key (so saving never depends on
+reading the list):
+
+| Key | Kind | Saved as |
+|---|---|---|
+| `page/section/tag-hash` | text | Inline HTML: `em`, `i`, `strong`, `b`, `u`, `s`, `small`, `sup`, `sub`, `mark`, `br` and `a` (http, https, mailto, tel or relative links). Empty hides the words. Up to 5000 characters |
+| last part starts with `title-` | title | Plain words (the page title), not empty |
+| `…@href` | link | `https://…`, `mailto:`, `tel:` or a page/file/anchor of the website (`admissions.html#enquire`, `docs/x.pdf`, `#top`). Other schemes are refused |
+| `…@data-video`, `…@data-id` | video | A YouTube link or id, stored as the 11-character id |
+| any other `…@attribute` | plain | Plain words (e.g. a meta description). Empty allowed |
+
+Saving a text equal to the website's own words removes the change. Changes to texts the
+website no longer has are listed under **No longer on the website**, with their original
+words, so they can be deleted. The website asks for `/site-text` (or `site_text` in `/home`)
+and swaps in the changed words.
+
+Admin API: `GET /api/admin/site-text` (`?refresh=1` re-reads the list) returns
+`{ website_url, error, pages, items }`; `PUT /api/admin/site-text` with
+`{ changes: [{ key, value }] }` (up to 500; `value: null` resets) saves everything or nothing
+(422 with `fields: { key: message }`).
+
+#### Academic calendar
+
+The website's built-in calendar comes from `calendar` in `site-content.json`. The
+**Academic calendar** page starts from it; once saved, the panel's calendar is stored in the
+database and served as `/calendar` (and `calendar` in `/home`):
+
+```json
+{ "calendar": { "year": "2026–27", "events": [
+  { "month": "Jun", "day": "02", "title": "Opening Day", "note": "The new academic year begins",
+    "tag": "milestone", "album": "Opening Day 2026–27", "photos": 14 }
+] } }
+```
+
+`month` is `Jan`…`Dec`, `day` a two-digit day valid for that month (29 Feb allowed), `tag`
+one of `celebration`, `learning`, `sports`, `arts`, `community`, `milestone`; events come
+sorted by school year (June to May), then day. `photos` (published photos in `album`) is only
+present when the day has an album. **Go back to the website's calendar** deletes the saved
+calendar and `/calendar` returns `null` again.
+
+#### Event and calendar photos
+
+Events and calendar days can name a **Photo gallery album**. The **Photos** button (events
+list) and **Add photos** (calendar) set the album to the event's name if it has none, then
+open the photo uploader with that album filled in, so staff can upload many photos at once.
+The website reads `album` and `photo_count` (events) or `album` and `photos` (calendar days)
+and fetches the photos with `/gallery?album=<album>`.
 
 ### Admission form
 
@@ -183,7 +273,7 @@ On any Node 22.13+ server, run `npm start` behind nginx or Caddy with HTTPS. Set
 - Admin API write requests must send an `X-Requested-With` header, which blocks cross-site request forgery.
 - Login is rate-limited to 10 failed attempts per 15 minutes.
 - Uploads are checked by both file extension and MIME type. SVG and HTML files are rejected, and stored files get random names.
-- Post HTML is sanitised on the server.
+- Post HTML and Website text are sanitised on the server (Website text keeps only inline formatting and safe links).
 - The CSV export escapes values that could run as spreadsheet formulas.
 
 ## Project layout
@@ -195,7 +285,8 @@ server/
   auth.js           password hashing, sessions, admin guard
   upload.js         file upload rules and cleanup
   crud.js           shared list/create/update/delete logic
-  routes/           content, enquiries, account/settings/dashboard, public API
+  website.js        reads the lists the website publishes (site-images.json, site-content.json)
+  routes/           content, enquiries, account/settings/dashboard, website text/images/calendar, public API
 admin/              the control panel UI (static files)
 scripts/            command-line helpers
 ```
