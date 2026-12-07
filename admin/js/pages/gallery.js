@@ -241,16 +241,35 @@ export function gallery(root, ctx) {
       busy = true;
       setLoading(save, true);
       bar.hidden = false;
-      const fd = form.toFormData();
-      for (const f of files) fd.append('files', f);
+      // One photo per request keeps every request short, however many and however large the
+      // photos are. Photos that finished stay uploaded if a later one fails.
+      const totalFiles = files.length;
+      const totalBytes = files.reduce((a, f) => a + f.size, 0);
+      let doneBytes = 0;
+      let uploaded = 0;
+      const sizes = { before: 0, after: 0 };
+      const plural = (n) => `${n} photo${n === 1 ? '' : 's'}`;
       try {
-        const r = await upload('/api/admin/gallery', fd, {
-          onProgress: (p) => {
-            bar.firstChild.style.width = `${Math.round(p * 100)}%`;
-            pct.textContent = p < 1 ? `Uploading ${Math.round(p * 100)}%` : 'Saving…';
-          },
-        });
-        toast(`${r.items.length} photo${r.items.length > 1 ? 's' : ''} uploaded`);
+        while (files.length) {
+          const file = files[0];
+          const fd = form.toFormData();
+          fd.append('files', file);
+          const r = await upload('/api/admin/gallery', fd, {
+            onProgress: (p) => {
+              bar.firstChild.style.width = `${Math.round(((doneBytes + p * file.size) / totalBytes) * 100)}%`;
+              pct.textContent = `${p < 1 ? 'Uploading' : 'Compressing'} ${uploaded + 1} of ${totalFiles}`;
+            },
+          });
+          uploaded += r.items.length;
+          doneBytes += file.size;
+          files.shift();
+          if (r.compression) {
+            sizes.before += r.compression.before;
+            sizes.after += r.compression.after;
+          }
+        }
+        const saved = sizes.after < sizes.before ? ` · compressed ${fmt.bytes(sizes.before)} → ${fmt.bytes(sizes.after)}` : '';
+        toast(`${plural(uploaded)} uploaded${saved}`);
         invalidateOptions();
         busy = false;
         d.close();
@@ -260,7 +279,12 @@ export function gallery(root, ctx) {
         setLoading(save, false);
         bar.hidden = true;
         pct.textContent = '';
-        toast(e.message, 'error');
+        renderThumbs(); // only the photos that still need uploading
+        if (uploaded) {
+          invalidateOptions();
+          reloadAll();
+        }
+        toast(uploaded ? `${plural(uploaded)} uploaded; ${plural(files.length)} left to retry. ${e.message}` : e.message, 'error');
       }
     });
   }

@@ -43,9 +43,23 @@ export const config = {
   sessionDays: 7,
   adminEmail: env.ADMIN_EMAIL || 'admin@example.com',
   adminPassword: env.ADMIN_PASSWORD || '',
+  // Largest file allowed per upload, in MB. The admin panel uploads in 8 MB pieces, so these
+  // aren't bound by proxy or Azure request limits; disk space is the practical ceiling.
   limits: {
-    imageMb: num(env.MAX_IMAGE_MB, 10),
-    videoMb: num(env.MAX_VIDEO_MB, 300),
-    fileMb: num(env.MAX_FILE_MB, 20),
+    imageMb: num(env.MAX_IMAGE_MB, 50),
+    videoMb: num(env.MAX_VIDEO_MB, 2048),
+    fileMb: num(env.MAX_FILE_MB, 100),
   },
+  // Uploaded images are made smaller without changing their format or dimensions (see server/compress.js).
+  //   on        PNG/lossless WebP recompressed losslessly; JPEG/lossy WebP re-encoded at imageQuality
+  //   lossless  only the pixel-exact part, so JPEGs and lossy WebPs are left as uploaded
+  //   off       store images exactly as uploaded
+  imageCompression: imageCompressionMode(env.IMAGE_COMPRESSION),
+  imageQuality: Math.min(100, Math.round(num(env.IMAGE_QUALITY, 85))),
 };
+
+function imageCompressionMode(v) {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (['off', 'false', '0', 'no'].includes(s)) return 'off';
+  return s === 'lossless' ? 'lossless' : 'on';
+}

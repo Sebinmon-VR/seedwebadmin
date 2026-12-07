@@ -8,7 +8,7 @@ export const ACCEPT = {
 };
 
 /** Server-provided limits (filled in by app.js from /api/admin/meta). */
-export const limits = { imageMb: 10, videoMb: 300, fileMb: 20 };
+export const limits = { imageMb: 50, videoMb: 2048, fileMb: 100 };
 const limitFor = (type) => ({ image: limits.imageMb, video: limits.videoMb, file: limits.fileMb })[type];
 
 const datalistCache = new Map();
