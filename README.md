@@ -11,7 +11,8 @@ posts its admission form here.
 | **Dashboard** | New enquiries, live and upcoming events, content counts, a 14-day enquiry chart and quick actions |
 | **Posts** | News and articles with a rich-text editor (headings, lists, links, inline images), cover image, category, draft/published status and scheduled publishing |
 | **Photo gallery** | Drag and drop up to 50 photos at a time, sort them into albums, feature or hide photos, bulk delete or move to another album |
-| **Videos** | Upload video files (MP4/WEBM/MOV) with a progress bar, or paste YouTube, Instagram (reels and posts), Facebook or Vimeo links. The embed URL, the platform and (for YouTube) the thumbnail are worked out automatically |
+| **Image compression** | Every uploaded picture is made smaller automatically, with the same format, dimensions and visible quality (see [Image compression](#image-compression)) |
+| **Videos** | Upload video files (MP4/WEBM/MOV) up to 2 GB with a progress bar, or paste YouTube, Instagram (reels and posts), Facebook or Vimeo links. The embed URL, the platform and (for YouTube) the thumbnail are worked out automatically |
 | **Events & live** | Events with start and end times, venue, cover image, live-stream link and a **photo album**. A **Go live / End live** button, and a **Photos** button that opens the photo uploader for the event's album. An event also counts as live automatically between its start and end times. See [Event and calendar photos](#event-and-calendar-photos) |
 | **Notices** | Circulars and announcements with a priority (normal, important, urgent), pin to top, scrolling-ticker flag, "show from" and "hide after" dates, and a PDF/Word/Excel attachment |
 | **Academic calendar** | The school year at a glance: days grouped by month (June to May) with a title, note, type and photo album. Starts from the calendar built into the website; once saved here, the website shows this one. See [Academic calendar](#academic-calendar) |
@@ -28,7 +29,7 @@ The panel is responsive and works on phones.
 ## Tech
 
 - **Node.js 22.13+** (uses the built-in `node:sqlite`, so there's no database server to install)
-- Express 5, Multer (uploads), Helmet (security headers), sanitize-html
+- Express 5, Multer (uploads), sharp (image compression), Helmet (security headers), sanitize-html
 - The admin UI is plain HTML/CSS/JS ES modules with **no build step**
 - Data is stored in `data/cms.sqlite` and files in `uploads/`
 
@@ -61,8 +62,52 @@ npm run admin:create -- someone@example.com '<new-password>' "Their Name"
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | First admin account (used only when no admin exists yet) |
 | `COOKIE_SECURE` | Set to `true` when served over HTTPS |
 | `TRUST_PROXY` | Number of reverse proxies in front of the app (e.g. `1` behind nginx), so rate limits see real visitor IPs |
-| `MAX_IMAGE_MB`, `MAX_VIDEO_MB`, `MAX_FILE_MB` | Upload size limits |
+| `MAX_IMAGE_MB`, `MAX_VIDEO_MB`, `MAX_FILE_MB` | Largest file per upload, in MB (defaults `50`, `2048` and `100`). See [Large files](#large-files) |
+| `IMAGE_COMPRESSION` | `on` (default), `lossless` or `off`. See [Image compression](#image-compression) |
+| `IMAGE_QUALITY` | Quality used when re-encoding JPEG and WebP photos, 1–100 (default `85`) |
 | `DATA_DIR`, `UPLOAD_DIR` | Where the database and uploads are stored (default `./data`, `./uploads`; on Azure `/home/data/seedwebadmin`) |
+
+## Large files
+
+The panel sends every file to the server in 8 MB pieces, then saves the form. So:
+
+- No single request is large or slow. Proxy and Azure request limits don't apply, and a 2 GB video uploads the same way as a small photo.
+- If the connection drops, the upload carries on from the last piece once it's back (it keeps retrying for about two minutes).
+- Gallery photos are saved one at a time. If one fails, the ones before it are kept and the rest stay in the list to retry.
+
+Raise or lower the limits with `MAX_IMAGE_MB`, `MAX_VIDEO_MB` and `MAX_FILE_MB`. The practical limit
+is disk space. Unfinished pieces are kept in `DATA_DIR/upload-staging`, which is never served,
+and are deleted after 2 hours without activity or when the app restarts.
+
+## Image compression
+
+Pictures uploaded anywhere in the panel are compressed on the server before they are saved:
+gallery photos, cover images, the logo, video thumbnails and images in posts. The file keeps its
+format, its pixel dimensions and its link. Only the number of bytes changes.
+
+| Image | What happens |
+|---|---|
+| PNG, lossless WebP | Recompressed losslessly. Each result is decoded and compared with the original pixel by pixel, and it is thrown away if any pixel differs |
+| JPEG, lossy WebP (photos) | Re-encoded with MozJPEG/libwebp at `IMAGE_QUALITY` (85), keeping the colour profile and colour detail. The result is used only if it is at least 10% smaller, so photos that are already optimised are not re-encoded. Photos straight from a phone or camera often end up half the size or smaller |
+| GIF, AVIF, animations, 16-bit and CMYK images, PNGs over 25 megapixels | Saved exactly as uploaded |
+
+Compressed photos lose their camera metadata (EXIF data such as the GPS location, and embedded
+thumbnails). The camera's rotation is applied first, so photos stay the right way up. If
+compression fails or doesn't help, the original file is kept. After a gallery upload, the panel
+shows how much space was saved.
+
+Set `IMAGE_COMPRESSION=lossless` to keep every pixel exactly as uploaded: only PNG and lossless
+WebP are recompressed, and JPEGs are stored untouched. Set `IMAGE_COMPRESSION=off` to turn
+compression off.
+
+To compress images that were uploaded before this feature existed, run this where the app runs:
+
+```bash
+npm run images:compress -- --dry-run   # report the savings without changing anything
+npm run images:compress                # compress them in place (links stay the same)
+```
+
+The script is safe to run again, because images that are already compressed are left alone.
 
 ## Connecting your website
 
@@ -258,7 +303,8 @@ Until the secret exists, the workflow still builds and tests, but skips deployme
 
 - **Custom domain** (e.g. `admin.yourschool.com`): add it under **Custom domains**, then set `PUBLIC_BASE_URL=https://admin.yourschool.com`.
 - **Backups:** everything lives in `/home/data/seedwebadmin` (`cms.sqlite` plus `uploads/`). You can download it from **Advanced Tools (Kudu) → Debug console**.
-- **Large videos:** Azure cuts off any request that runs longer than about 4 minutes. On slow connections, upload long videos to YouTube and add them as links.
+- **Large videos:** uploads are sent in pieces, so Azure's 4-minute request limit doesn't apply. They do use the plan's storage (10 GB on B1). For many long videos, consider YouTube links, or a bigger plan.
+- **Upload limits:** if you set `MAX_IMAGE_MB`, `MAX_VIDEO_MB` or `MAX_FILE_MB` under **Environment variables**, those values replace the defaults.
 - **Logs:** **Monitoring → Log stream** shows the server output. That includes the generated admin password if `ADMIN_PASSWORD` was left empty.
 
 ### Other hosts
@@ -273,6 +319,7 @@ On any Node 22.13+ server, run `npm start` behind nginx or Caddy with HTTPS. Set
 - Admin API write requests must send an `X-Requested-With` header, which blocks cross-site request forgery.
 - Login is rate-limited to 10 failed attempts per 15 minutes.
 - Uploads are checked by both file extension and MIME type. SVG and HTML files are rejected, and stored files get random names.
+- Upload pieces are accepted only from the signed-in admin who started the upload. They are capped at the declared file size and checked against the field's rules before the file is published.
 - Post HTML and Website text are sanitised on the server (Website text keeps only inline formatting and safe links).
 - The CSV export escapes values that could run as spreadsheet formulas.
 
@@ -284,6 +331,7 @@ server/
   config.js db.js   configuration and SQLite schema
   auth.js           password hashing, sessions, admin guard
   upload.js         file upload rules and cleanup
+  compress.js       image compression for uploads
   crud.js           shared list/create/update/delete logic
   website.js        reads the lists the website publishes (site-images.json, site-content.json)
   routes/           content, enquiries, account/settings/dashboard, website text/images/calendar, public API

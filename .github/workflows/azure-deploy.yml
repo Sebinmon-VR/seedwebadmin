@@ -57,6 +57,15 @@ jobs:
           curl -fsS -b jar.txt http://localhost:4000/api/admin/dashboard > /dev/null
           curl -fsS http://localhost:4000/api/public/home > /dev/null
           curl -fsS http://localhost:4000/ | grep -q 'id="root"'
+          # Image compression: sharp's Linux binary must load, and image uploads must still work.
+          grep -q 'Image compression: *on' server.log
+          node -e "require('sharp')({create:{width:64,height:64,channels:3,background:'#3a7'}}).png().toFile('smoke.png')"
+          curl -fsS -b jar.txt -H 'X-Requested-With: fetch' -F 'file=@smoke.png;type=image/png' http://localhost:4000/api/admin/uploads/image | grep -q '"url"'
+          # Chunked upload, the way the admin panel sends files: start a session, send the bytes, submit the reference.
+          jq -n --argjson size "$(stat -c%s smoke.png)" '{name: "smoke.png", size: $size, type: "image/png"}' > session.json
+          ID="$(curl -fsS -b jar.txt -H 'X-Requested-With: fetch' -H 'Content-Type: application/json' -d @session.json http://localhost:4000/api/admin/upload-sessions | jq -r .id)"
+          curl -fsS -b jar.txt -H 'X-Requested-With: fetch' -H 'Content-Type: application/octet-stream' -X PUT --data-binary @smoke.png "http://localhost:4000/api/admin/upload-sessions/$ID?offset=0" | grep -q '"complete":true'
+          curl -fsS -b jar.txt -H 'X-Requested-With: fetch' --form-string "_staged={\"file\":[\"$ID\"]}" http://localhost:4000/api/admin/uploads/image | grep -q '"url"'
 
       - name: Package app
         run: |

@@ -130,7 +130,7 @@ gallery.post('/', uploader({ files: { kind: 'image', max: 50 } }), (req, res) =>
         }),
       ),
     );
-    res.status(201).json({ items: ids.map((id) => galleryCrud.serialize(getRow('gallery', id))) });
+    res.status(201).json({ items: ids.map((id) => galleryCrud.serialize(getRow('gallery', id))), compression: req.compression });
   } catch (err) {
     cleanupRequestFiles(req);
     throw err;

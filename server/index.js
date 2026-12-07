@@ -12,6 +12,8 @@ import { publicRouter } from './routes/public.js';
 import { siteImagesRouter } from './routes/siteImages.js';
 import { siteTextRouter } from './routes/siteText.js';
 import { calendarRouter } from './routes/calendar.js';
+import { compressionStatus } from './compress.js';
+import { uploadSessionsRouter } from './upload.js';
 
 fs.mkdirSync(config.uploadDir, { recursive: true });
 
@@ -65,6 +67,7 @@ app.use('/api/admin/settings', settingsRouter);
 app.use('/api/admin/site-images', siteImagesRouter);
 app.use('/api/admin/site-text', siteTextRouter);
 app.use('/api/admin/calendar', calendarRouter);
+app.use('/api/admin/upload-sessions', uploadSessionsRouter);
 app.use('/api/admin', contentRouter);
 
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Endpoint not found.')));
@@ -100,5 +103,6 @@ app.listen(config.port, () => {
   console.log(`Control panel running at ${config.publicBaseUrl}  (port ${config.port})`);
   console.log(`Public API:              ${config.publicBaseUrl}/api/public`);
   console.log(`Data:                    ${config.dataDir}  (uploads: ${config.uploadDir})`);
+  console.log(`Image compression:       ${compressionStatus()}`);
   if (!config.allowedOrigins.length) console.log('Note: ALLOWED_ORIGINS is empty, so browsers on other sites cannot call the public API yet.');
 });
