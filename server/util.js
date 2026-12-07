@@ -48,7 +48,7 @@ export function isHttpUrl(v) {
   }
 }
 
-/** Build an embeddable player URL for common video hosts (YouTube, Vimeo, Facebook). */
+/** Build an embeddable player URL for common video hosts (YouTube, Vimeo, Facebook, Instagram). */
 export function embedUrl(url) {
   if (!url || !isHttpUrl(url)) return null;
   const u = new URL(url);
@@ -67,7 +67,25 @@ export function embedUrl(url) {
   if (host.endsWith('facebook.com') || host === 'fb.watch') {
     return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(url)}&show_text=false`;
   }
+  if (host === 'instagram.com' || host.endsWith('.instagram.com')) {
+    // instagram.com/p/<code>, /reel/<code>, /reels/<code>, /tv/<code> (optionally after a user name)
+    const m = u.pathname.match(/^\/(?:[\w.]+\/)?(p|reels?|tv)\/([\w-]+)/);
+    if (m) return `https://www.instagram.com/${m[1] === 'reels' ? 'reel' : m[1]}/${m[2]}/embed`;
+  }
   return null;
+}
+
+/** Where a video plays: youtube | instagram | facebook | vimeo | file (uploaded) | link (anything else). */
+export function videoPlatform(source, url) {
+  if (source === 'upload') return 'file';
+  const e = embedUrl(url);
+  if (!e) return 'link';
+  const host = new URL(e).hostname;
+  if (host.endsWith('youtube.com')) return 'youtube';
+  if (host.endsWith('instagram.com')) return 'instagram';
+  if (host.endsWith('facebook.com')) return 'facebook';
+  if (host.endsWith('vimeo.com')) return 'vimeo';
+  return 'link';
 }
 
 /** YouTube thumbnail for a link, used when no custom thumbnail was uploaded. */
@@ -75,6 +93,15 @@ export function linkThumbnail(url) {
   const e = embedUrl(url);
   const m = e && e.match(/youtube\.com\/embed\/([\w-]+)/);
   return m ? `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg` : null;
+}
+
+/** Collapse runs of spaces/tabs/newlines and trim. Non-breaking spaces inside the text are kept. */
+export const collapseSpace = (s) => String(s ?? '').replace(/[ \t\n\r\f\v]+/g, ' ').trim();
+
+/** Plain text from anything a person typed: tags removed, entities decoded, whitespace collapsed. */
+export function plainText(v) {
+  const stripped = sanitize(String(v ?? ''), { allowedTags: [], allowedAttributes: {} });
+  return collapseSpace(stripped.replace(/&(amp|lt|gt|quot|#39);/g, (_m, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" })[e]));
 }
 
 const HTML_OPTIONS = {

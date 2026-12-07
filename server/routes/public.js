@@ -6,11 +6,13 @@ import express from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { db, plain, plainAll } from '../db.js';
 import { config } from '../config.js';
-import { HttpError, clientIp, nowIso, pageParams, likeTerm, fileUrl, embedUrl, linkThumbnail, absolutizeHtml } from '../util.js';
-import { eventWhen, eventState } from './content.js';
+import { HttpError, clientIp, nowIso, pageParams, likeTerm, fileUrl, embedUrl, linkThumbnail, videoPlatform, absolutizeHtml } from '../util.js';
+import { eventWhen, eventState, albumPhotoCounts } from './content.js';
 import { createEnquiry } from './enquiries.js';
 import { readSettings } from './account.js';
 import { siteImageMap } from './siteImages.js';
+import { siteTextMap } from './siteText.js';
+import { publicCalendar, readCalendar, calendarDate } from './calendar.js';
 
 export const publicRouter = express.Router();
 
@@ -69,11 +71,13 @@ const pubVideo = (v) => ({
   video_url: v.source === 'upload' ? abs(v.file) : v.url,
   embed_url: v.source === 'link' ? embedUrl(v.url) : null,
   thumbnail_url: abs(v.thumbnail) || (v.source === 'link' ? linkThumbnail(v.url) : null),
+  platform: videoPlatform(v.source, v.url), // youtube | instagram | facebook | vimeo | file | link
   is_featured: !!v.is_featured,
   created_at: v.created_at,
 });
 
-const pubEvent = (e) => ({
+/** counts: albumPhotoCounts() for the request (published photos per album). */
+const pubEvent = (e, counts) => ({
   id: e.id,
   title: e.title,
   description: e.description,
@@ -84,7 +88,15 @@ const pubEvent = (e) => ({
   state: eventState(e), // upcoming | live | past | cancelled
   live_url: e.live_url,
   live_embed_url: embedUrl(e.live_url),
+  album: e.album || null,
+  photo_count: e.album ? counts.get(e.album) || 0 : 0,
 });
+
+/** Event serializer for one request: counts the photos per album once. */
+const eventMapper = () => {
+  const counts = albumPhotoCounts();
+  return (e) => pubEvent(e, counts);
+};
 
 const pubNotice = (n) => ({
   id: n.id,
@@ -141,23 +153,37 @@ publicRouter.get('/home', (_req, res) => {
   eventWhen('upcoming', up, upP);
   const all = (sql, ...params) => plainAll(db.prepare(sql).all(...params));
   const { site_logo, ...settings } = readSettings();
+  const counts = albumPhotoCounts();
+  const ev = (e) => pubEvent(e, counts);
 
   res.json({
     settings: { ...settings, site_logo_url: abs(site_logo) },
     ticker: all(`SELECT * FROM notices WHERE ${n.where.join(' AND ')} AND show_in_ticker = 1 ORDER BY ${NOTICE_ORDER} LIMIT 10`, ...n.params).map(pubNotice),
     notices: all(`SELECT * FROM notices WHERE ${n.where.join(' AND ')} ORDER BY ${NOTICE_ORDER} LIMIT 6`, ...n.params).map(pubNotice),
-    live_events: all(`SELECT * FROM events WHERE ${live.join(' AND ')} ORDER BY start_at`, ...liveP).map(pubEvent),
-    upcoming_events: all(`SELECT * FROM events WHERE ${up.join(' AND ')} ORDER BY start_at LIMIT 6`, ...upP).map(pubEvent),
+    live_events: all(`SELECT * FROM events WHERE ${live.join(' AND ')} ORDER BY start_at`, ...liveP).map(ev),
+    upcoming_events: all(`SELECT * FROM events WHERE ${up.join(' AND ')} ORDER BY start_at LIMIT 6`, ...upP).map(ev),
     latest_posts: all(`SELECT * FROM posts WHERE ${p.where.join(' AND ')} ORDER BY published_at DESC LIMIT 6`, ...p.params).map((r) => pubPost(r)),
     featured_images: all(`SELECT * FROM gallery WHERE status = 'published' AND is_featured = 1 ORDER BY created_at DESC LIMIT 12`).map(pubImage),
     featured_videos: all(`SELECT * FROM videos WHERE status = 'published' AND is_featured = 1 ORDER BY created_at DESC LIMIT 6`).map(pubVideo),
     site_images: siteImageMap(),
+    site_text: siteTextMap(),
+    calendar: publicCalendar(counts),
   });
 });
 
 /** Pictures replaced under "Website images": { items: { "team/principal": "https://…/uploads/…" } } */
 publicRouter.get('/site-images', (_req, res) => {
   res.json({ items: siteImageMap() });
+});
+
+/** Words changed under Website text: { items: { "about/story/h2-3fa9c1": "…" } } */
+publicRouter.get('/site-text', (_req, res) => {
+  res.json({ items: siteTextMap() });
+});
+
+/** The academic calendar saved under Academic calendar, or null (the website keeps its own). */
+publicRouter.get('/calendar', (_req, res) => {
+  res.json({ calendar: publicCalendar() });
 });
 
 publicRouter.get('/posts', (req, res) => {
@@ -192,7 +218,16 @@ publicRouter.get('/gallery/albums', (_req, res) => {
       )
       .all(),
   );
-  res.json({ items: rows.map(({ cover, ...r }) => ({ ...r, cover_url: abs(cover) })) });
+  // the event each album belongs to, when an event (or a day on the academic calendar) names it
+  const events = new Map();
+  for (const e of db.prepare(`SELECT album, title, start_at FROM events WHERE status = 'published' AND album IS NOT NULL AND album <> '' ORDER BY start_at DESC`).all()) {
+    if (!events.has(e.album)) events.set(e.album, { event_title: e.title, event_date: e.start_at });
+  }
+  const cal = readCalendar()?.calendar;
+  for (const e of cal?.events || []) {
+    if (e.album && !events.has(e.album)) events.set(e.album, { event_title: e.title, event_date: calendarDate(cal.year, e.month, e.day) });
+  }
+  res.json({ items: rows.map(({ cover, ...r }) => ({ ...r, cover_url: abs(cover), ...events.get(r.album) })) });
 });
 
 publicRouter.get('/gallery', (req, res) => {
@@ -223,13 +258,13 @@ publicRouter.get('/events', (req, res) => {
   const params = [];
   eventWhen(when, where, params);
   const order = when === 'upcoming' || when === 'live' ? 'start_at ASC, id' : 'start_at DESC, id DESC';
-  paged(res, 'events', where, params, order, pubEvent, req.query);
+  paged(res, 'events', where, params, order, eventMapper(), req.query);
 });
 
 publicRouter.get('/events/:id', (req, res) => {
   const row = plain(db.prepare(`SELECT * FROM events WHERE id = ? AND status IN ('published','cancelled')`).get(Number(req.params.id)));
   if (!row) throw new HttpError(404, 'Event not found.');
-  res.json(pubEvent(row));
+  res.json(pubEvent(row, albumPhotoCounts()));
 });
 
 publicRouter.get('/notices', (req, res) => {

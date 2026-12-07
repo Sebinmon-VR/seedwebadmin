@@ -136,12 +136,36 @@ db.exec(`
     updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
   );
 
+  -- Changed words on the website ("Website text"). The key comes from the website's
+  -- site-content.json, e.g. "about/story/h2-3fa9c1" or "about/story/a-77b0e2@href".
+  -- original = the website's own words when the change was saved (shown once the text is gone).
+  CREATE TABLE IF NOT EXISTS site_text (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    original   TEXT,
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+
+  -- Structured website data managed here, stored as JSON (key 'calendar' = the academic calendar).
+  CREATE TABLE IF NOT EXISTS site_data (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+
   CREATE INDEX IF NOT EXISTS idx_posts_status    ON posts(status, published_at);
   CREATE INDEX IF NOT EXISTS idx_gallery_album   ON gallery(album);
   CREATE INDEX IF NOT EXISTS idx_events_start    ON events(start_at);
   CREATE INDEX IF NOT EXISTS idx_notices_publish ON notices(status, publish_at);
   CREATE INDEX IF NOT EXISTS idx_enquiries_status ON enquiries(status, created_at);
 `);
+
+/* Migrations for databases made by older versions (CREATE TABLE IF NOT EXISTS never adds columns). */
+const columns = (table) => db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+// An event can name the Photo gallery album that holds its photos.
+if (!columns('events').includes('album')) db.exec('ALTER TABLE events ADD COLUMN album TEXT');
 
 /** Run fn inside a transaction; rolls back on throw. */
 export function tx(fn) {

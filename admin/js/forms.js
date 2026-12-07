@@ -12,7 +12,8 @@ export const limits = { imageMb: 10, videoMb: 300, fileMb: 20 };
 const limitFor = (type) => ({ image: limits.imageMb, video: limits.videoMb, file: limits.fileMb })[type];
 
 const datalistCache = new Map();
-async function loadOptions(src) {
+/** Distinct values for autocomplete, e.g. loadOptions('gallery/album'). Cached until invalidateOptions(). */
+export async function loadOptions(src) {
   if (!datalistCache.has(src)) datalistCache.set(src, api(`/api/admin/options/${src}`).then((r) => r.items).catch(() => []));
   return datalistCache.get(src);
 }

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { db, tx, plainAll } from '../db.js';
 import { crudRouter, parseBody, insertRow, getRow, uniqueValue } from '../crud.js';
 import { uploader, cleanupRequestFiles } from '../upload.js';
-import { HttpError, nowIso, slugify, embedUrl, linkThumbnail, fileUrl } from '../util.js';
+import { HttpError, nowIso, slugify, embedUrl, linkThumbnail, videoPlatform, fileUrl } from '../util.js';
 
 const STATUS = ['draft', 'published'];
 
@@ -34,6 +34,14 @@ export function eventWhen(when, where, params) {
 
 export function noticeActive(n, now = nowIso()) {
   return n.status === 'published' && (!n.publish_at || n.publish_at <= now) && (!n.expires_at || n.expires_at > now);
+}
+
+/** Map of album name -> number of published photos in it (one grouped query). */
+export function albumPhotoCounts() {
+  const rows = db
+    .prepare(`SELECT album, COUNT(*) AS n FROM gallery WHERE status = 'published' AND album IS NOT NULL AND album <> '' GROUP BY album`)
+    .all();
+  return new Map(rows.map((r) => [r.album, r.n]));
 }
 
 /* ---------------------------------------------------------------- definitions */
@@ -70,7 +78,7 @@ const posts = crudRouter({
 const galleryFields = [
   { name: 'title', type: 'text', max: 200, label: 'Title' },
   { name: 'caption', type: 'longtext', max: 1000, label: 'Caption' },
-  { name: 'album', type: 'text', max: 80, label: 'Album' },
+  { name: 'album', type: 'text', max: 120, label: 'Album' },
   { name: 'is_featured', type: 'bool' },
   { name: 'status', type: 'enum', values: STATUS, label: 'Status' },
 ];
@@ -149,7 +157,7 @@ const videos = crudRouter({
     const source = data.source ?? existing?.source;
     if (source === 'link') {
       const url = 'url' in data ? data.url : existing?.url;
-      if (!url) throw new HttpError(422, 'Paste the video link (YouTube, Vimeo, Facebook or a direct MP4 link).', { url: 'required' });
+      if (!url) throw new HttpError(422, 'Paste the video link (YouTube, Instagram, Facebook, Vimeo or a direct MP4 link).', { url: 'required' });
       // A link-type video keeps no uploaded file (old or just uploaded).
       if (data.file) removeLater.push(data.file);
       if (existing?.file) removeLater.push(existing.file);
@@ -163,6 +171,7 @@ const videos = crudRouter({
   serialize(v) {
     v.embed_url = v.source === 'link' ? embedUrl(v.url) : null;
     v.thumbnail_url = v.thumbnail_url || (v.source === 'link' ? linkThumbnail(v.url) : null);
+    v.platform = videoPlatform(v.source, v.url);
     return v;
   },
 });
@@ -178,9 +187,11 @@ const events = crudRouter({
     { name: 'live_url', type: 'url', label: 'Live stream link' },
     { name: 'is_live', type: 'bool' },
     { name: 'status', type: 'enum', values: ['draft', 'published', 'cancelled'], label: 'Status' },
+    // the Photo gallery album holding this event's photos
+    { name: 'album', type: 'text', max: 120, label: 'Photo album' },
   ],
   files: { cover_image: 'image' },
-  search: ['title', 'venue', 'description'],
+  search: ['title', 'venue', 'description', 'album'],
   filters: ['status'],
   sort: 'start_at DESC',
   where: (q, where, params) => eventWhen(q.when, where, params),
@@ -192,6 +203,8 @@ const events = crudRouter({
   serialize(e) {
     e.state = eventState(e);
     e.live_embed_url = embedUrl(e.live_url);
+    // all photos in the album, hidden ones included (the public API counts published ones only)
+    e.photo_count = e.album ? db.prepare('SELECT COUNT(*) AS n FROM gallery WHERE album = ?').get(e.album).n : 0;
     return e;
   },
 });
