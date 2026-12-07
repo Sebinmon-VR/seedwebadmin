@@ -88,7 +88,7 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 /**
  * Generic list page with search, filters, pagination, bulk delete and a drawer editor.
  * cfg: { title, description, endpoint, singular, plural, emptyIcon, columns, filters, fields, defaults, wide,
- *        rowActions(row, reload), searchPlaceholder, titleOf(row) }
+ *        rowActions(row, reload), searchPlaceholder, titleOf(row), deleteMessage(row) }
  */
 export function resourcePage(cfg) {
   return (root, ctx) => {
@@ -99,7 +99,9 @@ export function resourcePage(cfg) {
     const remove = async (row) => {
       const ok = await confirmDialog({
         title: `Delete this ${cfg.singular}?`,
-        message: `"${cfg.titleOf ? cfg.titleOf(row) : row.title}" will be removed from the website permanently, including its uploaded files.`,
+        message: cfg.deleteMessage
+          ? cfg.deleteMessage(row)
+          : `"${cfg.titleOf ? cfg.titleOf(row) : row.title}" will be removed from the website permanently, including its uploaded files.`,
       });
       if (!ok) return false;
       try {

@@ -59,9 +59,15 @@ export function parseBody(fields, body = {}, { partial }) {
       case 'html':
         v = cleanHtml(v);
         break;
+      case 'int': // whole number, optionally at least f.min
+        if (!/^\d{1,9}$/.test(v) || Number(v) < (f.min ?? 0)) {
+          errors[f.name] = `${label} must be a whole number${f.min ? ` of at least ${f.min}` : ''}.`;
+        }
+        v = Number(v);
+        break;
     }
     const max = f.max || MAX[f.type] || MAX.text;
-    if (v.length > max) errors[f.name] = `${label} is too long (max ${max} characters).`;
+    if (typeof v === 'string' && v.length > max) errors[f.name] = `${label} is too long (max ${max} characters).`;
     data[f.name] = v;
   }
   if (Object.keys(errors).length) throw new HttpError(422, Object.values(errors)[0], errors);

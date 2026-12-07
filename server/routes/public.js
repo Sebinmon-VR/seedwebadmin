@@ -1,5 +1,5 @@
 /**
- * Public, read-only content API for the website (plus the admission enquiry form).
+ * Public, read-only content API for the website (plus the admission enquiry and job application forms).
  * Everything here returns only published, currently-visible content with absolute file URLs.
  */
 import express from 'express';
@@ -9,6 +9,8 @@ import { config } from '../config.js';
 import { HttpError, clientIp, nowIso, pageParams, likeTerm, fileUrl, embedUrl, linkThumbnail, videoPlatform, absolutizeHtml } from '../util.js';
 import { eventWhen, eventState, albumPhotoCounts } from './content.js';
 import { createEnquiry } from './enquiries.js';
+import { openJobScope, findOpenJob, receiveCv, createApplication } from './careers.js';
+import { cleanupRequestFiles } from '../upload.js';
 import { readSettings } from './account.js';
 import { siteImageMap } from './siteImages.js';
 import { siteTextMap } from './siteText.js';
@@ -112,6 +114,24 @@ const pubNotice = (n) => ({
   expires_at: n.expires_at,
 });
 
+/** A job opening for the Careers page (only openings the website shows are ever serialized). */
+const pubJob = (j) => ({
+  id: j.id,
+  slug: j.slug,
+  title: j.title,
+  department: j.department,
+  subject: j.subject,
+  employment_type: j.employment_type, // full-time | part-time | contract | visiting | internship
+  location: j.location,
+  summary: j.summary,
+  description: absolutizeHtml(j.description),
+  requirements: absolutizeHtml(j.requirements),
+  salary: j.salary,
+  vacancies: j.vacancies,
+  closing_date: j.closing_date, // YYYY-MM-DD (last day to apply) or null
+  published_at: j.published_at,
+});
+
 /* ---------------------------------------------------------------- query helpers */
 
 function paged(res, table, where, params, order, map, query, maxLimit = 50) {
@@ -155,6 +175,7 @@ publicRouter.get('/home', (_req, res) => {
   const { site_logo, ...settings } = readSettings();
   const counts = albumPhotoCounts();
   const ev = (e) => pubEvent(e, counts);
+  const jobs = openJobScope();
 
   res.json({
     settings: { ...settings, site_logo_url: abs(site_logo) },
@@ -168,6 +189,7 @@ publicRouter.get('/home', (_req, res) => {
     site_images: siteImageMap(),
     site_text: siteTextMap(),
     calendar: publicCalendar(counts),
+    open_jobs: db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE ${jobs.where.join(' AND ')}`).get(...jobs.params).n,
   });
 });
 
@@ -277,6 +299,19 @@ publicRouter.get('/notices', (req, res) => {
   paged(res, 'notices', where, params, NOTICE_ORDER, pubNotice, req.query);
 });
 
+/** Open job openings for the Careers page, newest first (not paginated: a school has a handful). */
+publicRouter.get('/jobs', (_req, res) => {
+  const { where, params } = openJobScope();
+  const rows = plainAll(db.prepare(`SELECT * FROM jobs WHERE ${where.join(' AND ')} ORDER BY published_at DESC, id DESC`).all(...params));
+  res.json({ items: rows.map(pubJob) });
+});
+
+publicRouter.get('/jobs/:slug', (req, res) => {
+  const row = findOpenJob('slug', String(req.params.slug));
+  if (!row) throw new HttpError(404, 'This job opening is not available.');
+  res.json(pubJob(row));
+});
+
 publicRouter.get('/notices/:id', (req, res) => {
   const { where, params } = noticeScope();
   const row = plain(db.prepare(`SELECT * FROM notices WHERE ${where.join(' AND ')} AND id = ?`).get(...params, Number(req.params.id)));
@@ -326,4 +361,39 @@ publicRouter.post('/enquiries', enquiryLimiter, (req, res) => {
     throw err;
   }
   done(201, { ok: true, message: 'Thank you! Your admission enquiry has been received. We will contact you soon.' }, 'sent');
+});
+
+/* ---------------------------------------------------------------- job applications */
+
+const applicationLimiter = rateLimit({
+  keyGenerator: (req) => ipKeyGenerator(clientIp(req)),
+  windowMs: 10 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Too many applications from this device. Please try again in a few minutes.' },
+});
+
+const APPLIED = { ok: true, message: 'Thank you! Your application has reached the school. We will contact you if your profile matches.' };
+
+/**
+ * Careers form: multipart/form-data with job_id (optional), name, phone, email, qualification,
+ * experience, message and the CV file in `cv` (PDF or Word, up to MAX_CV_MB). The rate limit runs
+ * before the upload is read, so a blocked device never stores a file.
+ */
+publicRouter.post('/applications', applicationLimiter, receiveCv, (req, res) => {
+  const body = req.body || {};
+  // Honeypot: a hidden "website" field real visitors never fill in. Pretend it worked, keep nothing.
+  if (body.website) {
+    cleanupRequestFiles(req);
+    return res.status(201).json(APPLIED);
+  }
+  const file = req.files?.cv?.[0];
+  try {
+    createApplication(body, { cv: file ? { file, saved: req.saved?.cv?.[0] } : null, ip: clientIp(req) });
+  } catch (err) {
+    cleanupRequestFiles(req);
+    throw err;
+  }
+  res.status(201).json(APPLIED);
 });

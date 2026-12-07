@@ -1,6 +1,7 @@
 import { h, icon, fmt, spinner, emptyState, badge } from '../ui.js';
 import { api } from '../api.js';
 import { statusBadge } from './enquiries.js';
+import { applicationBadge } from './careers.js';
 
 export async function dashboard(root, ctx) {
   const hour = new Date().getHours();
@@ -37,6 +38,38 @@ export async function dashboard(root, ctx) {
   );
 
   const quick = (href, iconName, label) => h('a', { href }, icon(iconName), label);
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+  const applicationsCard = h(
+    'div',
+    { class: 'card' },
+    h('div', { class: 'card-head' }, h('h2', 'Job applications'), h('a', { href: '#/applications' }, 'View all')),
+    h(
+      'div',
+      { class: 'card-body', style: 'padding-top:6px' },
+      h(
+        'div',
+        { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0 4px' },
+        c.applications_new ? h('a', { href: '#/applications?status=new', style: 'text-decoration:none' }, badge(`${c.applications_new} new`, 'green')) : null,
+        h('span', { class: 'muted', style: 'font-size:13px' }, `${plural(c.applications_total, 'application')} · `, h('a', { href: '#/jobs?state=open' }, plural(c.jobs_open, 'open job'))),
+      ),
+      d.recent_applications.length
+        ? h(
+            'div',
+            { class: 'list' },
+            d.recent_applications.map((a) =>
+              h(
+                'a',
+                { class: 'list-item', href: `#/applications?id=${a.id}` },
+                h('div', { class: 'avatar', style: 'background:var(--blue-soft);color:var(--blue)' }, fmt.initials(a.name)),
+                h('div', { style: 'flex:1;min-width:0' }, h('div', { class: 'cell-title truncate' }, a.name), h('div', { class: 'cell-sub truncate' }, a.job_title)),
+                h('div', { style: 'text-align:right' }, applicationBadge(a.status), h('div', { class: 'cell-sub' }, fmt.relative(a.created_at))),
+              ),
+            ),
+          )
+        : h('p', { class: 'muted', style: 'margin:8px 0 0' }, 'No applications yet. ', c.jobs_open ? 'They arrive from the website’s Careers page.' : h('a', { href: '#/jobs?new=1' }, 'Add a job opening')),
+    ),
+  );
 
   body.replaceChildren(
     d.live_events.length
@@ -48,7 +81,7 @@ export async function dashboard(root, ctx) {
           h('span', { style: 'flex:1' }),
           h('a', { class: 'btn btn-sm', href: '#/events?when=live' }, 'Manage live events'),
         )
-      : null,
+      : '', // (replaceChildren would print null as the text "null")
     h(
       'div',
       { class: 'stats' },
@@ -111,6 +144,7 @@ export async function dashboard(root, ctx) {
             ),
           ),
         ),
+        applicationsCard,
         h(
           'div',
           { class: 'card' },

@@ -5,6 +5,7 @@ import { dashboard } from './pages/dashboard.js';
 import { posts, videos, events, notices } from './pages/content.js';
 import { gallery } from './pages/gallery.js';
 import { enquiries } from './pages/enquiries.js';
+import { jobs, applications } from './pages/careers.js';
 import { settings, account, admins, integration } from './pages/settings.js';
 import { siteImages } from './pages/siteImages.js';
 import { siteDocuments } from './pages/siteDocuments.js';
@@ -28,6 +29,13 @@ const NAV = [
     ],
   },
   { label: 'Admissions', items: [{ path: 'enquiries', label: 'Enquiries', icon: 'inbox', page: enquiries, countKey: 'enquiries' }] },
+  {
+    label: 'Careers',
+    items: [
+      { path: 'jobs', label: 'Job openings', icon: 'briefcase', page: jobs },
+      { path: 'applications', label: 'Applications', icon: 'fileUser', page: applications, countKey: 'applications' },
+    ],
+  },
   {
     label: 'Manage',
     items: [
@@ -171,19 +179,31 @@ function renderShell() {
   countTimer = setInterval(refreshCounts, 60000);
 }
 
+/** Menu badges: how many items are new. countKey -> [stats endpoint, tooltip]. */
+const COUNTS = {
+  enquiries: ['/api/admin/enquiries/stats', (n) => `${n} new enquir${n === 1 ? 'y' : 'ies'}`],
+  applications: ['/api/admin/applications/stats', (n) => `${n} new application${n === 1 ? '' : 's'}`],
+};
+
 async function refreshCounts() {
   if (!shell) return;
-  try {
-    const s = await api('/api/admin/enquiries/stats');
-    const el = shell.navEl.querySelector('[data-count="enquiries"]');
-    el.textContent = s.new > 99 ? '99+' : s.new;
-    el.hidden = !s.new;
-    el.title = `${s.new} new enquir${s.new === 1 ? 'y' : 'ies'}`;
-  } catch {
-    /* ignore */
-  }
+  await Promise.all(
+    Object.entries(COUNTS).map(async ([key, [endpoint, title]]) => {
+      try {
+        const s = await api(endpoint);
+        const el = shell?.navEl.querySelector(`[data-count="${key}"]`);
+        if (!el) return;
+        el.textContent = s.new > 99 ? '99+' : s.new;
+        el.hidden = !s.new;
+        el.title = title(s.new);
+      } catch {
+        /* ignore */
+      }
+    }),
+  );
 }
 window.addEventListener('enquiries:changed', refreshCounts);
+window.addEventListener('applications:changed', refreshCounts);
 
 /* ------------------------------------------------------------------ router */
 

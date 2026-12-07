@@ -7,6 +7,7 @@ import { loadUser, requireAdmin, ensureFirstAdmin, purgeExpiredSessions } from '
 import { HttpError } from './util.js';
 import { contentRouter } from './routes/content.js';
 import { enquiriesRouter } from './routes/enquiries.js';
+import { jobsRouter, applicationsRouter } from './routes/careers.js';
 import { authRouter, usersRouter, settingsRouter, dashboardRouter } from './routes/account.js';
 import { publicRouter } from './routes/public.js';
 import { siteImagesRouter } from './routes/siteImages.js';
@@ -45,7 +46,8 @@ app.use(
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 
-// Uploaded files: random names, so they can be cached aggressively.
+// Uploaded files: random names, so they can be cached aggressively. (CVs are kept outside
+// this folder, in config.cvDir, and only reach admins through /api/admin/applications/:id/cv.)
 app.use('/uploads', express.static(config.uploadDir, { maxAge: '30d', immutable: true, index: false, dotfiles: 'deny' }));
 
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
@@ -62,6 +64,8 @@ app.get('/api/admin/meta', (_req, res) =>
 );
 app.use('/api/admin/dashboard', dashboardRouter);
 app.use('/api/admin/enquiries', enquiriesRouter);
+app.use('/api/admin/jobs', jobsRouter);
+app.use('/api/admin/applications', applicationsRouter);
 app.use('/api/admin/users', usersRouter);
 app.use('/api/admin/settings', settingsRouter);
 app.use('/api/admin/site-images', siteImagesRouter);

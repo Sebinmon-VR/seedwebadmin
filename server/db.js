@@ -155,11 +155,60 @@ db.exec(`
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
   );
 
+  -- Job openings shown on the website's Careers page. A published opening is visible until the
+  -- end of its closing_date (YYYY-MM-DD, India time); 'closed' hides it straight away.
+  CREATE TABLE IF NOT EXISTS jobs (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    title           TEXT NOT NULL,
+    slug            TEXT NOT NULL UNIQUE,
+    department      TEXT,
+    subject         TEXT,
+    employment_type TEXT NOT NULL DEFAULT 'full-time'
+                    CHECK (employment_type IN ('full-time','part-time','contract','visiting','internship')),
+    location        TEXT,
+    summary         TEXT,
+    description     TEXT,
+    requirements    TEXT,
+    salary          TEXT,
+    vacancies       INTEGER CHECK (vacancies IS NULL OR vacancies >= 1),
+    closing_date    TEXT,
+    status          TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('draft','published','closed')),
+    published_at    TEXT,
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+
+  -- Applications from the Careers form. job_title is a snapshot, so it survives the opening being
+  -- deleted. cv_file is relative to the private CV folder (config.cvDir), never under /uploads.
+  CREATE TABLE IF NOT EXISTS applications (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id        INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
+    job_title     TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    phone         TEXT NOT NULL,
+    email         TEXT,
+    qualification TEXT,
+    experience    TEXT,
+    message       TEXT,
+    cv_file       TEXT,
+    cv_name       TEXT,
+    cv_size       INTEGER,
+    status        TEXT NOT NULL DEFAULT 'new'
+                  CHECK (status IN ('new','shortlisted','interview','hired','rejected')),
+    notes         TEXT,
+    ip            TEXT,
+    created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+
   CREATE INDEX IF NOT EXISTS idx_posts_status    ON posts(status, published_at);
   CREATE INDEX IF NOT EXISTS idx_gallery_album   ON gallery(album);
   CREATE INDEX IF NOT EXISTS idx_events_start    ON events(start_at);
   CREATE INDEX IF NOT EXISTS idx_notices_publish ON notices(status, publish_at);
   CREATE INDEX IF NOT EXISTS idx_enquiries_status ON enquiries(status, created_at);
+  CREATE INDEX IF NOT EXISTS idx_jobs_status     ON jobs(status, closing_date);
+  CREATE INDEX IF NOT EXISTS idx_applications_status ON applications(status, created_at);
+  CREATE INDEX IF NOT EXISTS idx_applications_job    ON applications(job_id);
 `);
 
 /* Migrations for databases made by older versions (CREATE TABLE IF NOT EXISTS never adds columns). */
