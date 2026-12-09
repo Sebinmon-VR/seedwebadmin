@@ -5,6 +5,7 @@ import { config } from './config.js';
 import './db.js';
 import { loadUser, requireAdmin, ensureFirstAdmin, purgeExpiredSessions } from './auth.js';
 import { HttpError } from './util.js';
+import { websiteUrl } from './website.js';
 import { contentRouter } from './routes/content.js';
 import { enquiriesRouter } from './routes/enquiries.js';
 import { jobsRouter, applicationsRouter } from './routes/careers.js';
@@ -16,6 +17,9 @@ import { calendarRouter } from './routes/calendar.js';
 import { peopleRouter } from './routes/people.js';
 import { strengthRouter } from './routes/strength.js';
 import { albumsRouter } from './routes/albums.js';
+import { formsRouter, submissionsRouter } from './routes/forms.js';
+import { pagesRouter, modulesRouter, modulesOff } from './routes/pages.js';
+import { sectionsRouter } from './routes/sections.js';
 import { compressionStatus } from './compress.js';
 import { uploadSessionsRouter } from './upload.js';
 
@@ -24,6 +28,16 @@ fs.mkdirSync(config.uploadDir, { recursive: true });
 const app = express();
 app.disable('x-powered-by');
 if (config.trustProxy) app.set('trust proxy', config.trustProxy);
+
+/** The origin of the website set in Website settings ("https://school.example"), or null. */
+function websiteOrigin() {
+  try {
+    const u = new URL(websiteUrl());
+    return /^https?:$/.test(u.protocol) ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
 
 app.use(
   helmet({
@@ -37,7 +51,8 @@ app.use(
         // http: only without HTTPS (local testing), so a website on http://localhost can be previewed
         imgSrc: ["'self'", 'data:', 'blob:', 'https:', ...(config.cookieSecure ? [] : ['http:'])],
         mediaSrc: ["'self'", 'blob:', 'https:'],
-        frameSrc: ['https://www.youtube.com', 'https://player.vimeo.com', 'https://www.facebook.com', 'https://www.instagram.com'],
+        // the school's own website is shown in a frame to edit its pages on the page itself (Pages)
+        frameSrc: ['https://www.youtube.com', 'https://player.vimeo.com', 'https://www.facebook.com', 'https://www.instagram.com', () => websiteOrigin() || "'self'"],
         connectSrc: ["'self'"],
         objectSrc: ["'none'"],
         upgradeInsecureRequests: config.cookieSecure ? [] : null,
@@ -63,7 +78,7 @@ app.use('/api', loadUser);
 app.use('/api/auth', authRouter);
 app.use('/api/admin', requireAdmin);
 app.get('/api/admin/meta', (_req, res) =>
-  res.json({ publicBaseUrl: config.publicBaseUrl, allowedOrigins: config.allowedOrigins, limits: config.limits }),
+  res.json({ publicBaseUrl: config.publicBaseUrl, allowedOrigins: config.allowedOrigins, limits: config.limits, modulesOff: modulesOff() }),
 );
 app.use('/api/admin/dashboard', dashboardRouter);
 app.use('/api/admin/enquiries', enquiriesRouter);
@@ -78,6 +93,11 @@ app.use('/api/admin/people', peopleRouter);
 app.use('/api/admin/strength', strengthRouter);
 app.use('/api/admin/gallery/albums', albumsRouter); // before contentRouter's /gallery/:id
 app.use('/api/admin/upload-sessions', uploadSessionsRouter);
+app.use('/api/admin/forms', formsRouter);
+app.use('/api/admin/submissions', submissionsRouter);
+app.use('/api/admin/pages', pagesRouter);
+app.use('/api/admin/sections', sectionsRouter);
+app.use('/api/admin/modules', modulesRouter);
 app.use('/api/admin', contentRouter);
 
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Endpoint not found.')));

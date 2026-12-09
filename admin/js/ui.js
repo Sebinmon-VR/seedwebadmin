@@ -89,6 +89,9 @@ const ICONS = {
   chart: '<path d="M3 3v18h18"/><path d="M8 17v-4M13 17V8M18 17v-7"/>',
   chevronUp: '<path d="m18 15-6-6-6 6"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  form: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/>',
+  puzzle: '<path d="M10 3h4v3a2 2 0 1 0 4 0h3v5h-2a2 2 0 1 0 0 4h2v6h-6v-2a2 2 0 1 0-4 0v2H5v-6H3a2 2 0 1 1 0-4h2V6h5z"/>',
+  eyeOff: '<path d="M3 3l18 18M10.6 5.1A10.5 10.5 0 0 1 12 5c7 0 10 7 10 7a15.6 15.6 0 0 1-3.2 4.2M6.3 6.3C3.6 8 2 12 2 12s3 7 10 7a9.8 9.8 0 0 0 4.2-.9M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
 };
 
 export function icon(name, cls = '') {

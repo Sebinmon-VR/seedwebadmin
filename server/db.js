@@ -228,6 +228,80 @@ db.exec(`
     updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
   );
 
+  -- Forms built in the panel ("Forms"). fields is a JSON list of questions:
+  -- [{ id, type, label, required, placeholder, help, options }] (see server/routes/forms.js).
+  CREATE TABLE IF NOT EXISTS forms (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    name            TEXT NOT NULL,
+    slug            TEXT NOT NULL UNIQUE,
+    description     TEXT,
+    fields          TEXT NOT NULL DEFAULT '[]',
+    submit_label    TEXT,
+    success_message TEXT,
+    status          TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('draft','published')),
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+
+  -- What visitors sent through a form. data is a JSON snapshot [{ id, label, type, value }], and
+  -- form_name a copy of the form's name, so answers stay readable after the form changes or goes.
+  CREATE TABLE IF NOT EXISTS form_submissions (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    form_id    INTEGER REFERENCES forms(id) ON DELETE SET NULL,
+    form_name  TEXT NOT NULL,
+    data       TEXT NOT NULL,
+    page       TEXT,
+    status     TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','seen','done')),
+    notes      TEXT,
+    ip         TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+
+  -- Pages made in the panel ("Pages"). The website shows one at page.html?slug=<slug>.
+  -- menu_group: where its link appears (none | menu | about | academics | student-life | gallery).
+  CREATE TABLE IF NOT EXISTS pages (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    title       TEXT NOT NULL,
+    slug        TEXT NOT NULL UNIQUE,
+    menu_label  TEXT,
+    menu_group  TEXT NOT NULL DEFAULT 'menu',
+    summary     TEXT,
+    content     TEXT,
+    cover_image TEXT,
+    form_id     INTEGER REFERENCES forms(id) ON DELETE SET NULL,
+    sort_order  INTEGER NOT NULL DEFAULT 100,
+    status      TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('draft','published')),
+    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_submissions_form   ON form_submissions(form_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_submissions_status ON form_submissions(status, created_at);
+  CREATE INDEX IF NOT EXISTS idx_pages_status       ON pages(status, sort_order);
+
+  -- sections added to a page from the on-page editor (server/routes/sections.js)
+  CREATE TABLE IF NOT EXISTS sections (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    page         TEXT NOT NULL,
+    after        TEXT NOT NULL DEFAULT '',
+    sort_order   INTEGER NOT NULL DEFAULT 0,
+    type         TEXT NOT NULL DEFAULT 'text',
+    style        TEXT NOT NULL DEFAULT 'light',
+    title        TEXT,
+    body         TEXT,
+    image        TEXT,
+    image_side   TEXT NOT NULL DEFAULT 'right',
+    button_label TEXT,
+    button_link  TEXT,
+    items        TEXT,
+    form_id      INTEGER REFERENCES forms(id) ON DELETE SET NULL,
+    status       TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('draft','published')),
+    created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_sections_page ON sections(page, status, sort_order);
+
   CREATE INDEX IF NOT EXISTS idx_posts_status    ON posts(status, published_at);
   CREATE INDEX IF NOT EXISTS idx_people_group    ON people(status, group_name, sort_order);
   CREATE INDEX IF NOT EXISTS idx_gallery_album   ON gallery(album);
@@ -243,6 +317,23 @@ db.exec(`
 const columns = (table) => db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
 // An event can name the Photo gallery album that holds its photos.
 if (!columns('events').includes('album')) db.exec('ALTER TABLE events ADD COLUMN album TEXT');
+
+/** Small pieces of website data kept as JSON in site_data (hidden pages, switched-off modules…). */
+export function readData(key, fallback = null) {
+  const row = db.prepare('SELECT value FROM site_data WHERE key = ?').get(key);
+  if (!row) return fallback;
+  try {
+    return JSON.parse(row.value) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+export function writeData(key, value, userId = null) {
+  db.prepare(
+    `INSERT INTO site_data (key, value, updated_by, updated_at) VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+  ).run(key, JSON.stringify(value), userId);
+}
 
 /** Run fn inside a transaction; rolls back on throw. */
 export function tx(fn) {

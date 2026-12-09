@@ -17,6 +17,9 @@ import { siteTextMap } from './siteText.js';
 import { publicCalendar } from './calendar.js';
 import { albumContext, albumYear } from './albums.js';
 import { publicStrength } from './strength.js';
+import { publicPageLinks, publicPage, hiddenPages } from './pages.js';
+import { findPublishedForm, publicForm, createSubmission } from './forms.js';
+import { publicSections, sectionPages } from './sections.js';
 
 export const publicRouter = express.Router();
 
@@ -206,6 +209,11 @@ publicRouter.get('/home', (_req, res) => {
     calendar: publicCalendar(counts),
     open_jobs: db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE ${jobs.where.join(' AND ')}`).get(...jobs.params).n,
     strength: publicStrength(),
+    // pages made under Pages (for the menus) and the website's own pages that are hidden
+    pages: publicPageLinks(),
+    hidden_pages: hiddenPages(),
+    // pages that have sections added from the panel (the website asks for them with /sections/<page>)
+    section_pages: sectionPages(),
   });
 });
 
@@ -367,6 +375,52 @@ publicRouter.get('/notices/:id', (req, res) => {
   const row = plain(db.prepare(`SELECT * FROM notices WHERE ${where.join(' AND ')} AND id = ?`).get(...params, Number(req.params.id)));
   if (!row) throw new HttpError(404, 'Notice not found.');
   res.json(pubNotice(row));
+});
+
+/* ---------------------------------------------------------------- pages and forms made in the panel */
+
+/** Links to every published page made under Pages, and the website's own pages that are hidden. */
+publicRouter.get('/pages', (_req, res) => {
+  res.json({ items: publicPageLinks(), hidden_pages: hiddenPages() });
+});
+
+/** One page with its content and, when it has one, its form. */
+publicRouter.get('/pages/:slug', (req, res) => {
+  const page = publicPage(req.params.slug);
+  if (!page) throw new HttpError(404, 'Page not found.');
+  res.json(page);
+});
+
+/** The sections added to one page from the panel. */
+publicRouter.get('/sections/:page', (req, res) => {
+  res.json({ items: publicSections(req.params.page) });
+});
+
+publicRouter.get('/forms/:slug', (req, res) => {
+  const form = findPublishedForm('slug', String(req.params.slug));
+  if (!form) throw new HttpError(404, 'This form is not available.');
+  res.json(publicForm(form));
+});
+
+const formLimiter = rateLimit({
+  keyGenerator: (req) => ipKeyGenerator(clientIp(req)),
+  windowMs: 10 * 60 * 1000,
+  limit: 8,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Too many messages from this device. Please try again in a few minutes.' },
+});
+
+/** A visitor's answers: { <question id>: answer, page: "where it was sent from", website: "" (honeypot) } */
+publicRouter.post('/forms/:slug/submissions', formLimiter, (req, res) => {
+  const form = findPublishedForm('slug', String(req.params.slug));
+  if (!form) throw new HttpError(404, 'This form is not available.');
+  const message = publicForm(form).success_message;
+  const body = req.body || {};
+  // Honeypot: a hidden "website" field real visitors never fill in. Pretend it worked, keep nothing.
+  if (body.website) return res.status(201).json({ ok: true, message });
+  createSubmission(form, body, { ip: clientIp(req) });
+  res.status(201).json({ ok: true, message });
 });
 
 /* ---------------------------------------------------------------- admission enquiries */

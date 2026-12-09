@@ -315,3 +315,60 @@ document.getElementById('job-form').addEventListener('submit', async (e) => {
     ),
   );
 }
+
+/* ------------------------------------------------------------------ modules */
+
+/**
+ * Modules: the parts of the panel (News, Media, Forms…), each of which can be switched off when
+ * the school does not use it. Switching one off only tidies it out of this panel's menu: what
+ * it holds is kept and stays on the website, and it comes back when switched on again.
+ */
+export async function modules(root, ctx) {
+  const list = h('div', { class: 'module-list' }, spinner());
+  root.append(
+    pageHead('Modules', 'Your panel is built from modules. Switch off the ones you do not use to keep the menu short. Nothing is deleted, and the website keeps showing what a module holds.'),
+    list,
+  );
+  let off;
+  try {
+    off = new Set((await api('/api/admin/modules')).off);
+  } catch (e) {
+    list.replaceChildren(emptyState({ iconName: 'alert', title: 'Could not load the modules', text: e.message }));
+    return;
+  }
+  const fixed = [
+    { label: 'Dashboard', icon: 'home', screens: ['What needs your attention today'] },
+    { label: 'Pages', icon: 'layout', screens: ['All pages', 'All words', 'All pictures', 'Documents'] },
+    { label: 'Settings', icon: 'sliders', screens: ['Website settings', 'Modules', 'Admins', 'My account'] },
+  ];
+  const card = (m, input) =>
+    h(
+      'div',
+      { class: `card module-card${input && !input.checked ? ' is-off' : ''}` },
+      h('span', { class: 'module-icon' }, icon(m.icon)),
+      h('div', { class: 'module-text' }, h('strong', m.label), h('span', m.screens.join(' · '))),
+      input ? h('label', { class: 'toggle' }, input, h('span', { class: 'track' }), h('span', { class: 'module-state' }, input.checked ? 'On' : 'Off')) : h('span', { class: 'badge' }, 'Always on'),
+    );
+  const draw = () =>
+    list.replaceChildren(
+      ...fixed.map((m) => card(m)),
+      ...ctx.optionalModules.map((m) => {
+        const input = h('input', { type: 'checkbox', checked: !off.has(m.id), 'aria-label': m.label });
+        input.addEventListener('change', async () => {
+          const next = new Set(off);
+          if (input.checked) next.delete(m.id);
+          else next.add(m.id);
+          try {
+            const r = await api('/api/admin/modules', { method: 'PUT', body: { off: [...next] } });
+            toast(input.checked ? `${m.label} is switched on` : `${m.label} is switched off`);
+            ctx.setModulesOff(r.off); // draws the menu and this page again
+          } catch (e) {
+            input.checked = !input.checked;
+            toast(e.message, 'error');
+          }
+        });
+        return card(m, input);
+      }),
+    );
+  draw();
+}

@@ -25,7 +25,7 @@ let uid = 0;
  * Build a form from field definitions.
  * field: { name, label, type, required, placeholder, help, span: 2, options, rows, datalist: 'table/field',
  *          showIf: (values) => bool, toggleLabel, advanced: true (folded under "More options") }
- * types: text email url number textarea richtext select segmented toggle datetime date image video file section
+ * types: text email url number textarea richtext select segmented toggle datetime date image video file section custom
  */
 export function buildForm(fields, initial = {}) {
   const controls = new Map();
@@ -150,6 +150,8 @@ function makeControl(f, initial, id) {
       return simple(h('input', { id, type: 'date', class: 'input', value: v ?? '' }), f);
     case 'richtext':
       return richText(f, v, id);
+    case 'custom': // a control of the page's own: f.make(field, value, initial, id) -> { el, get, append }
+      return f.make(f, v, initial, id);
     case 'image':
     case 'video':
     case 'file':

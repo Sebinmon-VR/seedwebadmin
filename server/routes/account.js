@@ -222,6 +222,9 @@ dashboardRouter.get('/', (_req, res) => {
       applications_new: count(`SELECT COUNT(*) AS n FROM applications WHERE status = 'new'`),
       applications_total: count('SELECT COUNT(*) AS n FROM applications'),
       jobs_open: count(`SELECT COUNT(*) AS n FROM jobs WHERE ${jobs.where.join(' AND ')}`, ...jobs.params),
+      submissions_new: count(`SELECT COUNT(*) AS n FROM form_submissions WHERE status = 'new'`),
+      pages_published: count(`SELECT COUNT(*) AS n FROM pages WHERE status = 'published'`),
+      forms: count('SELECT COUNT(*) AS n FROM forms'),
     },
     enquiries_by_day: days.map((d) => ({ date: d, count: perDay[d] || 0 })),
     recent_enquiries: plainAll(

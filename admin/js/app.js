@@ -7,7 +7,8 @@ import { posts, videos, events, notices } from './pages/content.js';
 import { gallery } from './pages/gallery.js';
 import { enquiries } from './pages/enquiries.js';
 import { jobs, applications } from './pages/careers.js';
-import { settings, account, admins, integration } from './pages/settings.js';
+import { settings, account, admins, integration, modules } from './pages/settings.js';
+import { forms, submissions } from './pages/formBuilder.js';
 import { siteImages } from './pages/siteImages.js';
 import { siteDocuments } from './pages/siteDocuments.js';
 import { siteText } from './pages/siteText.js';
@@ -16,16 +17,30 @@ import { people } from './pages/people.js';
 import { strength } from './pages/strength.js';
 
 /*
- * The panel is organised in a few plain areas. Each area opens on its first tab; every tab is
- * its own address (#/posts, #/gallery…), so old links and deep links keep working.
+ * The panel is organised in modules, like the menu of WordPress: Dashboard, Pages, News,
+ * Media, Forms… Each module opens on its first screen and lists its screens under its name in
+ * the side menu; every screen is its own address (#/posts, #/gallery…), so old links and deep
+ * links keep working. Modules marked `optional` can be switched off under Settings → Modules.
  */
 const AREAS = [
-  { id: 'home', label: 'Home', icon: 'home', tabs: [{ path: 'home', label: 'Home', page: home }] },
+  { id: 'home', label: 'Dashboard', short: 'Home', icon: 'home', tabs: [{ path: 'home', label: 'Dashboard', page: home }] },
+  {
+    id: 'website',
+    label: 'Pages',
+    icon: 'layout',
+    tabs: [
+      { path: 'website', label: 'All pages', page: website },
+      { path: 'site-text', label: 'All words', page: siteText },
+      { path: 'site-images', label: 'All pictures', page: siteImages },
+      { path: 'site-documents', label: 'Documents', page: siteDocuments },
+    ],
+  },
   {
     id: 'news',
     label: 'News & notices',
     short: 'News',
     icon: 'megaphone',
+    optional: true,
     tabs: [
       { path: 'posts', label: 'News', page: posts },
       { path: 'notices', label: 'Notices', page: notices },
@@ -34,30 +49,30 @@ const AREAS = [
   },
   {
     id: 'media',
-    label: 'Photos & videos',
-    short: 'Photos',
+    label: 'Media',
+    short: 'Media',
     icon: 'image',
+    optional: true,
     tabs: [
       { path: 'gallery', label: 'Photo albums', page: gallery },
       { path: 'videos', label: 'Videos', page: videos },
     ],
   },
   {
-    id: 'website',
-    label: 'Website pages',
-    short: 'Website',
-    icon: 'layout',
+    id: 'forms',
+    label: 'Forms',
+    icon: 'form',
+    optional: true,
     tabs: [
-      { path: 'website', label: 'Pages', page: website },
-      { path: 'site-text', label: 'All words', page: siteText },
-      { path: 'site-images', label: 'All pictures', page: siteImages },
-      { path: 'site-documents', label: 'Documents', page: siteDocuments },
+      { path: 'forms', label: 'All forms', page: forms },
+      { path: 'submissions', label: 'Submissions', page: submissions, countKey: 'submissions' },
     ],
   },
   {
     id: 'school',
     label: 'School',
     icon: 'school',
+    optional: true,
     tabs: [
       { path: 'people', label: 'Faculty & PTA', page: people },
       { path: 'strength', label: 'Student strength', page: strength },
@@ -69,6 +84,7 @@ const AREAS = [
     label: 'Admissions & jobs',
     short: 'Admissions',
     icon: 'inbox',
+    optional: true,
     tabs: [
       { path: 'enquiries', label: 'Enquiries', page: enquiries, countKey: 'enquiries' },
       { path: 'jobs', label: 'Job openings', page: jobs },
@@ -81,6 +97,7 @@ const AREAS = [
     icon: 'sliders',
     tabs: [
       { path: 'settings', label: 'Website settings', page: settings },
+      { path: 'modules', label: 'Modules', page: modules },
       { path: 'admins', label: 'Admins', page: admins },
       { path: 'account', label: 'My account', page: account },
       { path: 'integration', label: 'Advanced', page: integration },
@@ -88,7 +105,11 @@ const AREAS = [
   },
 ];
 /** On phones: these areas sit in the bottom bar; the rest are under "More". */
-const BOTTOM = ['home', 'news', 'media', 'website'];
+const BOTTOM = ['home', 'website', 'news', 'media'];
+/** The modules that are switched on (Settings → Modules), in menu order. */
+const areas = () => AREAS.filter((a) => !a.optional || !(app.meta?.modulesOff || []).includes(a.id));
+/** For Settings → Modules: every module that can be switched off, with what it holds. */
+const OPTIONAL_MODULES = AREAS.filter((a) => a.optional).map((a) => ({ id: a.id, label: a.label, icon: a.icon, screens: a.tabs.map((t) => t.label) }));
 const ROUTES = Object.fromEntries(AREAS.flatMap((a) => a.tabs.map((t) => [t.path, { ...t, area: a }])));
 ROUTES.dashboard = ROUTES.home; // the old address of the home page
 
@@ -110,7 +131,7 @@ async function boot() {
     app.meta = await api('/api/admin/meta');
     Object.assign(limits, app.meta.limits);
   } catch {
-    app.meta = { publicBaseUrl: location.origin, allowedOrigins: [], limits };
+    app.meta = { publicBaseUrl: location.origin, allowedOrigins: [], limits, modulesOff: [] };
   }
   await loadBrand();
   renderShell();
@@ -185,7 +206,20 @@ function renderShell() {
       h('span', cls === 'tab-link' ? a.short || a.label : a.label),
       h('span', { class: 'count', dataset: { areaCount: a.id }, hidden: true }),
     );
-  const navEl = h('nav', { class: 'nav', 'aria-label': 'Main' }, AREAS.map((a) => areaLink(a)));
+  // each module, with its screens listed under it while it is open (as in WordPress)
+  const navEl = h(
+    'nav',
+    { class: 'nav', 'aria-label': 'Main' },
+    areas().map((a) => [
+      areaLink(a),
+      a.tabs.length > 1 &&
+        h(
+          'div',
+          { class: 'nav-sub', dataset: { sub: a.id } },
+          a.tabs.map((t) => h('a', { href: `#/${t.path}`, dataset: { path: t.path } }, h('span', t.label), t.countKey && h('span', { class: 'count', dataset: { count: t.countKey }, hidden: true }))),
+        ),
+    ]),
+  );
   const site = app.brand.website_url;
   const viewSite = site && h('a', { class: 'nav-site', href: site, target: '_blank', rel: 'noopener' }, icon('external'), h('span', 'View my website'));
 
@@ -211,7 +245,7 @@ function renderShell() {
   const content = h('main', { class: 'content', id: 'content', tabindex: '-1' });
   // phones: a bottom bar with the main areas, and "More" for the rest
   const moreBtn = h('button', { type: 'button', class: 'tab-link', 'aria-label': 'More' }, icon('menu'), h('span', 'More'), h('span', { class: 'count', dataset: { areaCount: 'more' }, hidden: true }));
-  const tabbar = h('nav', { class: 'tabbar', 'aria-label': 'Main' }, AREAS.filter((a) => BOTTOM.includes(a.id)).map((a) => areaLink(a, 'tab-link')), moreBtn);
+  const tabbar = h('nav', { class: 'tabbar', 'aria-label': 'Main' }, areas().filter((a) => BOTTOM.includes(a.id)).map((a) => areaLink(a, 'tab-link')), moreBtn);
   const topTitle = h('strong', { class: 'truncate' }, app.brand.site_name || 'Control Panel');
   const topbar = h('div', { class: 'topbar' }, h('div', { class: 'brand-mark' }, app.brand.site_logo_url ? h('img', { src: app.brand.site_logo_url, alt: '' }) : icon('leaf')), topTitle, site && h('a', { class: 'btn btn-sm', href: site, target: '_blank', rel: 'noopener' }, icon('external'), 'Website'));
   const appEl = h('div', { class: 'app' }, sidebar, h('div', { class: 'main' }, topbar, content), tabbar);
@@ -231,6 +265,7 @@ function renderShell() {
 const COUNTS = {
   enquiries: ['/api/admin/enquiries/stats', (n) => `${n} new enquir${n === 1 ? 'y' : 'ies'}`],
   applications: ['/api/admin/applications/stats', (n) => `${n} new application${n === 1 ? '' : 's'}`],
+  submissions: ['/api/admin/submissions/stats', (n) => `${n} new form submission${n === 1 ? '' : 's'}`],
 };
 
 const counts = {};
@@ -259,7 +294,7 @@ function paintCounts() {
     document.querySelectorAll(`[data-count="${key}"]`).forEach((el) => show(el, counts[key] || 0, title(counts[key] || 0)));
   }
   let more = 0;
-  for (const a of AREAS) {
+  for (const a of areas()) {
     const n = a.tabs.reduce((sum, t) => sum + (t.countKey ? counts[t.countKey] || 0 : 0), 0);
     document.querySelectorAll(`[data-area-count="${a.id}"]`).forEach((el) => show(el, n, n ? `${n} new` : ''));
     if (!BOTTOM.includes(a.id)) more += n;
@@ -268,6 +303,7 @@ function paintCounts() {
 }
 window.addEventListener('enquiries:changed', refreshCounts);
 window.addEventListener('applications:changed', refreshCounts);
+window.addEventListener('submissions:changed', refreshCounts);
 
 /* ------------------------------------------------------------------ router */
 
@@ -319,6 +355,8 @@ function route() {
   currentHash = location.hash;
 
   for (const a of shell.appEl.querySelectorAll('[data-area]')) a.classList.toggle('active', a.dataset.area === r.area.id);
+  for (const s of shell.navEl.querySelectorAll('[data-sub]')) s.classList.toggle('open', s.dataset.sub === r.area.id);
+  for (const a of shell.navEl.querySelectorAll('.nav-sub a')) a.classList.toggle('active', a.dataset.path === path);
   document.title = `${r.area.id === 'home' ? 'Home' : r.label} · ${app.brand.site_name || 'Control Panel'}`;
   const content = h('main', { class: 'content', id: 'content', tabindex: '-1' });
   shell.content.replaceWith(content);
@@ -345,9 +383,19 @@ function route() {
   const ctx = {
     user: app.user,
     meta: app.meta,
+    get brand() {
+      return app.brand;
+    },
     query,
     setUser(u) {
       app.user = { ...app.user, ...u };
+      renderShell();
+      route();
+    },
+    optionalModules: OPTIONAL_MODULES,
+    /** Modules were switched on or off: draw the menu again. */
+    setModulesOff(off) {
+      app.meta.modulesOff = off;
       renderShell();
       route();
     },
