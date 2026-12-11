@@ -296,6 +296,9 @@ db.exec(`
     button_link  TEXT,
     items        TEXT,
     form_id      INTEGER REFERENCES forms(id) ON DELETE SET NULL,
+    layout       TEXT NOT NULL DEFAULT 'grid',
+    size         TEXT NOT NULL DEFAULT '',
+    photos       TEXT,
     status       TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('draft','published')),
     created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     updated_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
@@ -317,6 +320,12 @@ db.exec(`
 const columns = (table) => db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
 // An event can name the Photo gallery album that holds its photos.
 if (!columns('events').includes('album')) db.exec('ALTER TABLE events ADD COLUMN album TEXT');
+// A section can hold several photos (shown as a grid or a carousel), and its pictures have a size.
+if (!columns('sections').includes('photos')) {
+  db.exec(`ALTER TABLE sections ADD COLUMN layout TEXT NOT NULL DEFAULT 'grid'`);
+  db.exec(`ALTER TABLE sections ADD COLUMN size TEXT NOT NULL DEFAULT ''`);
+  db.exec('ALTER TABLE sections ADD COLUMN photos TEXT');
+}
 
 /** Small pieces of website data kept as JSON in site_data (hidden pages, switched-off modules…). */
 export function readData(key, fallback = null) {

@@ -112,6 +112,7 @@ export const getRow = (table, id) => plain(db.prepare(`SELECT * FROM ${table} WH
  *   where(query, where, params)       extra list filters
  *   prepare(data, ctx)                ctx = { existing, req, removeLater: [] }
  *   serialize(row)                    extra output fields
+ *   onDelete(row)                     after a row is deleted (its other files…)
  * }
  */
 export function crudRouter(def) {
@@ -206,6 +207,7 @@ export function crudRouter(def) {
   const destroy = (row) => {
     db.prepare(`DELETE FROM ${def.table} WHERE id = ?`).run(row.id);
     for (const c of fileCols) removeFile(row[c]);
+    def.onDelete?.(row);
   };
 
   router.delete('/:id', (req, res) => {

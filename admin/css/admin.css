@@ -841,6 +841,14 @@ body { font-size: 15px; }
 .live-cover__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
 .live-pic__img { display: grid; place-items: center; max-height: 300px; margin: 12px 0; border-radius: 12px; overflow: hidden; background: #0c2f2a; }
 .live-pic__img img { max-width: 100%; max-height: 300px; object-fit: contain; }
+/* the photos of a "photos" section, in the on-page editor */
+.sec-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 14px 0; max-height: 52vh; overflow-y: auto; padding: 2px; }
+.sec-photo { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.sec-photo__img { aspect-ratio: 4 / 3; border-radius: 6px; overflow: hidden; background: #f3f4f6; }
+.sec-photo__img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sec-photo input { width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font: inherit; font-size: 13px; }
+.sec-photo__tools { display: flex; justify-content: space-between; }
+.sec-photo__tools button:disabled { opacity: 0.3; cursor: default; }
 @media (max-width: 860px) {
   .live-tip { font-size: 12.5px; }
   .live-stage { height: calc(100vh - 230px); border-radius: 12px; }
