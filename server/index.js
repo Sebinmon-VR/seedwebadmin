@@ -22,6 +22,7 @@ import { pagesRouter, modulesRouter, modulesOff } from './routes/pages.js';
 import { sectionsRouter } from './routes/sections.js';
 import { compressionStatus } from './compress.js';
 import { uploadSessionsRouter } from './upload.js';
+import { seedLeadership } from './seedPeople.js';
 
 fs.mkdirSync(config.uploadDir, { recursive: true });
 
@@ -126,6 +127,7 @@ app.use((err, req, res, _next) => {
 });
 
 await ensureFirstAdmin();
+seedLeadership(); // the Principal and Heads of School, once
 purgeExpiredSessions();
 setInterval(purgeExpiredSessions, 60 * 60 * 1000).unref();
 
