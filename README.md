@@ -326,6 +326,13 @@ page) are added to Videos once, marked as featured, the first time the panel sta
 (`server/seedVideos.js`). The website's list is the panel's featured videos, newest first, so
 adding, changing or removing one here changes the website. Deleting them does not bring them back.
 
+### Photo gallery
+
+The ten photos the website's Photo gallery page shows by default are added to the Photo gallery
+once, the first time the panel starts (`server/seedGallery.js`, photos in `server/seed/gallery/`),
+in the albums Celebrations, Wellness & nature and Learning. The website shows the panel's photos
+instead of its own as soon as there is one. Deleting them does not bring them back.
+
 One list of people feeds the website's **Faculty** page (teachers and staff, grouped by
 section) and its **PTA** page (the PTA Executive Committee). Each person has a name, a role
 (their designation, e.g. "Class teacher, Grade 2" or "President"), a **group**, and optionally
