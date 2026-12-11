@@ -23,6 +23,7 @@ import { sectionsRouter } from './routes/sections.js';
 import { compressionStatus } from './compress.js';
 import { uploadSessionsRouter } from './upload.js';
 import { seedLeadership } from './seedPeople.js';
+import { seedFavouriteVideos } from './seedVideos.js';
 
 fs.mkdirSync(config.uploadDir, { recursive: true });
 
@@ -128,6 +129,7 @@ app.use((err, req, res, _next) => {
 
 await ensureFirstAdmin();
 seedLeadership(); // the Principal and Heads of School, once
+seedFavouriteVideos(); // the website's own favourite videos, once
 purgeExpiredSessions();
 setInterval(purgeExpiredSessions, 60 * 60 * 1000).unref();
 

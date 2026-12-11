@@ -319,6 +319,13 @@ The Principal and the three Heads of School the website shows by default are add
 once, the first time the panel starts (`server/seedPeople.js`, photos in `server/seed/people/`),
 so they can be edited or removed here like anyone else. Deleting them does not bring them back.
 
+### Videos
+
+The five favourite videos the website shows by default ("Our favourite moments" on its Videos
+page) are added to Videos once, marked as featured, the first time the panel starts
+(`server/seedVideos.js`). The website's list is the panel's featured videos, newest first, so
+adding, changing or removing one here changes the website. Deleting them does not bring them back.
+
 One list of people feeds the website's **Faculty** page (teachers and staff, grouped by
 section) and its **PTA** page (the PTA Executive Committee). Each person has a name, a role
 (their designation, e.g. "Class teacher, Grade 2" or "President"), a **group**, and optionally
